@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LocalLinter, Dialect } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
+import { createLive } from './live/live.js';
+import { enableApps, findApps, restoreApps } from './live/launchers.js';
 
 const HOME = 'https://app.grammarly.com/';
 const HOTKEY = 'Control+Alt+G';
@@ -20,11 +22,16 @@ const LOGIN_HOSTS = [
   'facebook.com', 'login.microsoftonline.com',
 ];
 
-let mainWin, checkWin, tray, linter;
+let mainWin, checkWin, tray, linter, live;
+let liveStatus = 'off';
 let quitting = false;
 
 // Lets Wayland desktops that support it (KDE, recent GNOME) offer the hotkey.
 app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
+
+// Wayland does not let an app place its own windows, which the suggestion badge
+// needs, so restart once through XWayland when it is available.
+const viaXWayland = process.env.WAYLAND_DISPLAY && process.env.DISPLAY && !app.commandLine.hasSwitch('ozone-platform');
 
 /* ---------- helpers ---------- */
 
@@ -187,28 +194,31 @@ function handle(name, fn) {
   });
 }
 
-function setupIpc() {
-  handle('lint', async (text) => {
-    const l = await getLinter();
-    const lints = await l.lint(String(text), { language: 'plaintext' });
-    // Offsets are UTF-16 units, the same as in a JavaScript string.
-    return lints.map((x) => {
-      const { start, end } = x.span();
-      return {
-        start, end,
-        message: x.message(),
-        kind: x.lint_kind_pretty(),
-        fixes: x.suggestions().map((s) => ({ kind: s.kind(), text: s.get_replacement_text() })),
-      };
-    });
+async function lintText(text) {
+  const l = await getLinter();
+  const lints = await l.lint(String(text), { language: 'plaintext' });
+  // Offsets are UTF-16 units, the same as in a JavaScript string.
+  return lints.map((x) => {
+    const { start, end } = x.span();
+    return {
+      start, end,
+      message: x.message(),
+      kind: x.lint_kind_pretty(),
+      fixes: x.suggestions().map((s) => ({ kind: s.kind(), text: s.get_replacement_text() })),
+    };
   });
+}
+
+async function addWord(word) {
+  saveSettings({ words: [...new Set([...(loadSettings().words ?? []), String(word)])] });
+  await (await getLinter()).importWords([String(word)]);
+}
+
+function setupIpc() {
+  handle('lint', lintText);
   handle('copy', (text) => clipboard.writeText(String(text)));
   handle('clipboard', () => clipboard.readText());
-  handle('add-word', async (word) => {
-    const words = [...new Set([...(loadSettings().words ?? []), String(word)])];
-    saveSettings({ words });
-    await (await getLinter()).importWords([String(word)]);
-  });
+  handle('add-word', addWord);
   handle('open-grammarly', async (text) => {
     await clipboard.writeText(String(text));
     showMain();
@@ -228,6 +238,33 @@ function setAutostart(on) {
     `[Desktop Entry]\nType=Application\nName=GramaLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
 }
 
+async function setupApps() {
+  const apps = findApps();
+  if (!apps.length) {
+    await dialog.showMessageBox({ message: 'No supported Chrome or Electron apps found.' });
+    return;
+  }
+  const { response } = await dialog.showMessageBox({
+    type: 'question', buttons: ['Cancel', 'Turn on'], defaultId: 1, cancelId: 0,
+    message: 'Turn on live suggestions in these apps?',
+    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nGramaLinux adds an accessibility option to their launchers, for your user only. `
+      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the same menu.',
+  });
+  if (response !== 1) return;
+  enableApps(apps);
+  await dialog.showMessageBox({ message: 'Done. Quit these apps completely and open them again from the app menu.' });
+}
+
+async function undoApps() {
+  const n = restoreApps();
+  await dialog.showMessageBox({ message: n ? `Restored ${n} launcher${n === 1 ? '' : 's'}. Restart those apps.` : 'There is nothing to undo.' });
+}
+
+function setLive(on) {
+  saveSettings({ live: on });
+  if (on) live.start(); else live.stop();
+}
+
 function setDialect(name) {
   saveSettings({ dialect: name });
   linter = undefined;
@@ -237,6 +274,11 @@ function appItems() {
   return [
     { label: 'Open Grammarly', click: showMain },
     { label: `Check selected text (${HOTKEY.replace('Control', 'Ctrl')})`, click: showCheck },
+    { type: 'separator' },
+    { label: liveStatus === 'failed' ? 'Live suggestions (not available, see README)' : 'Live suggestions', type: 'checkbox', checked: loadSettings().live !== false, click: (i) => setLive(i.checked) },
+    { label: 'Turn on in Chrome and Electron apps…', click: setupApps },
+    { label: 'Undo changes to those apps', click: undoApps },
+    { label: 'Clear list of turned-off apps', click: () => saveSettings({ liveBlocked: [] }) },
     { type: 'separator' },
     {
       label: 'Offline check: English variant',
@@ -265,10 +307,12 @@ function setupMenus() {
       ],
     },
   ]));
-  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 22, height: 22 }));
-  tray.setToolTip('GramaLinux');
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 22, height: 22 }));
+    tray.setToolTip('GramaLinux');
+    tray.on('click', showMain);
+  }
   tray.setContextMenu(Menu.buildFromTemplate(appItems()));
-  tray.on('click', showMain);
 }
 
 /* ---------- start ---------- */
@@ -278,7 +322,10 @@ function route(argv) {
   else if (!argv.includes('--hidden')) showMain();
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (viaXWayland) {
+  app.relaunch({ execPath: process.env.APPIMAGE || process.execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv) => app.whenReady().then(() => route(argv)));
@@ -297,6 +344,13 @@ if (!app.requestSingleInstanceLock()) {
     if (!globalShortcut.register(HOTKEY, showCheck)) {
       console.warn(`Could not register ${HOTKEY}. Bind "gramalinux --check" in your desktop's keyboard settings.`);
     }
+    live = createLive({
+      lint: lintText,
+      isEnglish: async (text) => (await getLinter()).isLikelyEnglish(text),
+      addWord, getSettings: loadSettings, saveSettings,
+      onStatus: (status) => { liveStatus = status; setupMenus(); },
+    });
+    if (loadSettings().live !== false) live.start();
     route(process.argv);
   });
 }

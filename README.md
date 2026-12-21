@@ -12,18 +12,38 @@ Grammarly has desktop apps for Windows and macOS, but not for Linux. GramaLinux 
 
 ## What it does
 
+- **Live suggestions.** Write in another app and a small badge in the corner of the screen shows how many mistakes were found. Click it to see fixes. The keyboard focus stays in your app.
 - **Grammarly window.** Opens `app.grammarly.com`. You sign in on Grammarly's own page, and the session is kept between launches. GramaLinux never reads or stores your password.
-- **Quick check.** Select text in any program and press **Ctrl+Alt+G**. Mistakes are underlined, with suggested fixes and a "Fix all" button.
-- **Private by design.** The quick check runs on your computer with [Harper](https://github.com/Automattic/harper). That text is sent nowhere unless you paste it into Grammarly yourself.
+- **Quick check.** Select text in any program and press **Ctrl+Alt+G** to see all mistakes underlined, with a "Fix all" button.
 - **Extras.** Personal dictionary, American, British, Canadian and Australian English, tray icon, start at login.
+
+![Live suggestions next to a text field in another app](docs/live.png)
+
+## Privacy
+
+Live suggestions read the text field you are typing in through AT-SPI, the Linux accessibility interface. The text is checked on your computer with [Harper](https://github.com/Automattic/harper) and is not saved or sent anywhere. Password fields and terminals are skipped. You can turn live suggestions off completely, or for one app.
+
+## Turning on live suggestions in Chrome and Electron apps
+
+Chrome, Claude, Slack, Discord, VS Code and similar apps hide their text from accessibility tools by default. In the GramaLinux menu choose **Turn on in Chrome and Electron apps…**, then quit those apps completely and open them again from the app menu.
+
+This adds `--force-renderer-accessibility` to per-user copies of their launchers in `~/.local/share/applications`. System files are not changed, and **Undo changes to those apps** removes the copies. With the option on, other accessibility tools can read text in those apps too, and the apps may use a little more memory.
 
 ## Limits
 
-- The quick check uses Harper, not Grammarly. It supports English only and catches fewer mistakes.
-- It checks text you select. It does not underline mistakes live inside other apps.
+- Live and quick checks use Harper, not Grammarly. They support English only and catch fewer mistakes. Text in other languages is ignored.
+- Suggestions appear in a corner badge, not as underlines inside the other app.
+- In apps that do not allow direct edits, choosing a fix selects the word and copies the correction. Press Ctrl+V to replace it.
+- Apps that draw their own text, such as Google Docs, may not work.
 - Google may refuse "Sign in with Google" inside embedded apps. If so, set a password with "Forgot password" on Grammarly's page and sign in with your email.
 
-**Status: early version (0.1.0).** The quick check is tested on X11. Grammarly sign-in, the global hotkey, the tray icon and Wayland still need testing. Reports are welcome in Issues.
+**Status: early version (0.2.0).** Tested on X11 with an Electron app. GNOME on Wayland and other apps need more testing. Reports are welcome in Issues.
+
+## Similar projects
+
+- [gram](https://github.com/v3rse/gram): AI fixes and rewrites, aimed at Hyprland
+- [grammalocal](https://github.com/jere344/grammalocal): French and English check of selected text on GNOME
+- [GSpot](https://github.com/Xeven777/gspot): writing assistant for macOS, with a clipboard workflow on Linux
 
 ## Run from source
 
@@ -38,15 +58,17 @@ You need Node.js 22 or newer.
 
     npm run dist
 
+The live suggestions need `python3-gi`, `gir1.2-atspi-2.0` and `at-spi2-core`. The `.deb` installs them for you.
+
 This creates a `.deb` and an `.AppImage` (x86_64) in `dist/`.
 
 Ubuntu, Debian, Mint:
 
-    sudo apt install ./dist/gramalinux-0.1.0-amd64.deb
+    sudo apt install ./dist/gramalinux-0.2.0-amd64.deb
 
 Other distributions:
 
-    ./dist/gramalinux-0.1.0-x86_64.AppImage
+    ./dist/gramalinux-0.2.0-x86_64.AppImage
 
 ## If the hotkey does nothing
 
