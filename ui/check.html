@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>Quick check – GramaLinux</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="editor">
+    <div id="marks" aria-hidden="true"></div>
+    <textarea id="text" spellcheck="false" aria-label="Text to check" placeholder="Select text in any app and press Ctrl+Alt+G, or type here."></textarea>
+  </section>
+  <aside>
+    <h1 id="status" role="status">Ready</h1>
+    <ul id="issues"></ul>
+  </aside>
+</main>
+<footer>
+  <button id="paste">Load clipboard</button>
+  <span class="gap"></span>
+  <button id="grammarly" title="Copies the text and opens Grammarly">Copy and open Grammarly</button>
+  <button id="fixall">Fix all</button>
+  <button id="copy" class="primary">Copy text</button>
+</footer>
+<script src="check.js"></script>
+</body>
+</html>

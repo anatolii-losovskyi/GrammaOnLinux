@@ -1,0 +1,302 @@
+// GramaLinux: unofficial Linux desktop client for the Grammarly web editor,
+// plus a hotkey window that checks selected text offline with Harper.
+import {
+  app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut,
+  ipcMain, nativeImage, session, shell,
+} from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import { LocalLinter, Dialect } from 'harper.js';
+import { slimBinary } from 'harper.js/slimBinary';
+
+const HOME = 'https://app.grammarly.com/';
+const HOTKEY = 'Control+Alt+G';
+const DIR = import.meta.dirname;
+const ICON = path.join(DIR, 'assets', 'icon.png');
+
+// Sign-in popups that must stay in the app so they share its session.
+const LOGIN_HOSTS = [
+  'grammarly.com', 'accounts.google.com', 'appleid.apple.com',
+  'facebook.com', 'login.microsoftonline.com',
+];
+
+let mainWin, checkWin, tray, linter;
+let quitting = false;
+
+// Lets Wayland desktops that support it (KDE, recent GNOME) offer the hotkey.
+app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
+
+/* ---------- helpers ---------- */
+
+function parse(url) {
+  try { return new URL(url); } catch { return null; }
+}
+
+function hostIn(url, hosts) {
+  const u = parse(url);
+  return !!u && u.protocol === 'https:' &&
+    hosts.some((h) => u.hostname === h || u.hostname.endsWith('.' + h));
+}
+
+function openOutside(url) {
+  if (['https:', 'http:', 'mailto:'].includes(parse(url)?.protocol)) shell.openExternal(url);
+}
+
+/* ---------- settings ---------- */
+
+const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
+
+function loadSettings() {
+  try { return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')); } catch { return {}; }
+}
+
+function saveSettings(patch) {
+  fs.mkdirSync(app.getPath('userData'), { recursive: true });
+  fs.writeFileSync(settingsPath(), JSON.stringify({ ...loadSettings(), ...patch }, null, 2));
+}
+
+/* ---------- Grammarly window ---------- */
+
+const remotePrefs = { partition: 'persist:grammarly', sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false };
+
+function guardRemote(win) {
+  const wc = win.webContents;
+
+  // Always show which site is loaded, so a sign-in page can be recognised.
+  const title = () => {
+    const host = parse(wc.getURL())?.hostname;
+    win.setTitle(host ? `${host} – GramaLinux` : 'GramaLinux');
+  };
+  win.on('page-title-updated', (e) => { e.preventDefault(); title(); });
+  wc.on('did-navigate', title);
+
+  wc.on('will-navigate', (e) => {
+    if (parse(e.url)?.protocol !== 'https:') e.preventDefault();
+  });
+
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url === 'about:blank' || hostIn(url, LOGIN_HOSTS)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: { width: 560, height: 720, icon: ICON, autoHideMenuBar: true, webPreferences: remotePrefs },
+      };
+    }
+    openOutside(url);
+    return { action: 'deny' };
+  });
+  wc.on('did-create-window', guardRemote);
+
+  wc.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.isEditable) items.push({ role: 'cut' });
+    if (p.selectionText || p.isEditable) items.push({ role: 'copy' });
+    if (p.isEditable) items.push({ role: 'paste' });
+    items.push({ role: 'selectAll' });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+}
+
+function showMain() {
+  if (!mainWin) {
+    mainWin = new BrowserWindow({ width: 1240, height: 820, icon: ICON, title: 'GramaLinux', webPreferences: remotePrefs });
+    guardRemote(mainWin);
+    mainWin.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
+      if (isMainFrame && code !== -3) {
+        mainWin.loadFile(path.join(DIR, 'ui', 'offline.html'), { query: { reason: desc || String(code) } });
+      }
+    });
+    mainWin.on('close', (e) => {
+      if (!quitting) { e.preventDefault(); mainWin.hide(); }
+    });
+    mainWin.on('closed', () => { mainWin = null; });
+    mainWin.loadURL(HOME);
+  }
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show();
+  mainWin.focus();
+}
+
+async function signOut() {
+  const { response } = await dialog.showMessageBox({
+    type: 'question', buttons: ['Cancel', 'Sign out'], defaultId: 0, cancelId: 0,
+    message: 'Sign out of Grammarly on this computer?',
+    detail: 'This clears the saved session. Your Grammarly documents stay in your account.',
+  });
+  if (response !== 1) return;
+  await session.fromPartition('persist:grammarly').clearStorageData();
+  mainWin?.loadURL(HOME);
+}
+
+/* ---------- quick check window ---------- */
+
+async function grabText() {
+  // Selected text first (middle-click buffer), then the normal clipboard.
+  const read = (board) => board.readText().catch(() => '');
+  const selected = await read(clipboard.selection);
+  return selected.trim() ? selected : read(clipboard);
+}
+
+function showCheck() {
+  // Wayland only hands the selection to a focused window, so read after focus.
+  const deliver = () => setTimeout(async () => {
+    const text = await grabText();
+    checkWin?.webContents.send('text', text);
+  }, 150);
+
+  if (checkWin) {
+    checkWin.show();
+    checkWin.focus();
+    deliver();
+    return;
+  }
+  checkWin = new BrowserWindow({
+    width: 860, height: 560, minWidth: 560, minHeight: 360, icon: ICON,
+    title: 'Quick check – GramaLinux', autoHideMenuBar: true, show: false,
+    webPreferences: { preload: path.join(DIR, 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
+  });
+  checkWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  checkWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  checkWin.on('closed', () => { checkWin = null; });
+  checkWin.webContents.once('did-finish-load', () => {
+    checkWin.show();
+    checkWin.focus();
+    deliver();
+  });
+  checkWin.loadFile(path.join(DIR, 'ui', 'check.html'));
+}
+
+function getLinter() {
+  linter ??= (async () => {
+    const l = new LocalLinter({ binary: slimBinary, dialect: Dialect[loadSettings().dialect] ?? Dialect.American });
+    await l.setup();
+    const words = loadSettings().words ?? [];
+    if (words.length) await l.importWords(words);
+    return l;
+  })();
+  return linter;
+}
+
+function fromCheck(e) {
+  return !!checkWin && e.sender === checkWin.webContents;
+}
+
+function handle(name, fn) {
+  ipcMain.handle(name, (e, arg) => {
+    if (!fromCheck(e)) throw new Error('Not allowed');
+    return fn(arg);
+  });
+}
+
+function setupIpc() {
+  handle('lint', async (text) => {
+    const l = await getLinter();
+    const lints = await l.lint(String(text), { language: 'plaintext' });
+    // Offsets are UTF-16 units, the same as in a JavaScript string.
+    return lints.map((x) => {
+      const { start, end } = x.span();
+      return {
+        start, end,
+        message: x.message(),
+        kind: x.lint_kind_pretty(),
+        fixes: x.suggestions().map((s) => ({ kind: s.kind(), text: s.get_replacement_text() })),
+      };
+    });
+  });
+  handle('copy', (text) => clipboard.writeText(String(text)));
+  handle('clipboard', () => clipboard.readText());
+  handle('add-word', async (word) => {
+    const words = [...new Set([...(loadSettings().words ?? []), String(word)])];
+    saveSettings({ words });
+    await (await getLinter()).importWords([String(word)]);
+  });
+  handle('open-grammarly', async (text) => {
+    await clipboard.writeText(String(text));
+    showMain();
+  });
+}
+
+/* ---------- tray, menu, autostart ---------- */
+
+const autostartPath = () => path.join(app.getPath('appData'), 'autostart', 'gramalinux.desktop');
+
+function setAutostart(on) {
+  if (!on) { fs.rmSync(autostartPath(), { force: true }); return; }
+  const exe = process.env.APPIMAGE || process.execPath;
+  const args = app.isPackaged ? '' : ` "${DIR}"`;
+  fs.mkdirSync(path.dirname(autostartPath()), { recursive: true });
+  fs.writeFileSync(autostartPath(),
+    `[Desktop Entry]\nType=Application\nName=GramaLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
+}
+
+function setDialect(name) {
+  saveSettings({ dialect: name });
+  linter = undefined;
+}
+
+function appItems() {
+  return [
+    { label: 'Open Grammarly', click: showMain },
+    { label: `Check selected text (${HOTKEY.replace('Control', 'Ctrl')})`, click: showCheck },
+    { type: 'separator' },
+    {
+      label: 'Offline check: English variant',
+      submenu: ['American', 'British', 'Canadian', 'Australian'].map((d) => ({
+        label: d, type: 'radio', checked: (loadSettings().dialect ?? 'American') === d, click: () => setDialect(d),
+      })),
+    },
+    { label: 'Start at login', type: 'checkbox', checked: fs.existsSync(autostartPath()), click: (i) => setAutostart(i.checked) },
+    { label: 'Sign out of Grammarly…', click: signOut },
+    { type: 'separator' },
+    { label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() },
+  ];
+}
+
+function setupMenus() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'GramaLinux', submenu: appItems() },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Grammarly home', click: () => { showMain(); mainWin.loadURL(HOME); } },
+        { label: 'Back', accelerator: 'Alt+Left', click: () => mainWin?.webContents.navigationHistory.goBack() },
+        { role: 'reload' }, { type: 'separator' },
+        { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { role: 'togglefullscreen' },
+      ],
+    },
+  ]));
+  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 22, height: 22 }));
+  tray.setToolTip('GramaLinux');
+  tray.setContextMenu(Menu.buildFromTemplate(appItems()));
+  tray.on('click', showMain);
+}
+
+/* ---------- start ---------- */
+
+function route(argv) {
+  if (argv.includes('--check')) showCheck();
+  else if (!argv.includes('--hidden')) showMain();
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => app.whenReady().then(() => route(argv)));
+  app.on('before-quit', () => { quitting = true; });
+  app.on('window-all-closed', () => {}); // stay available for the hotkey
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+
+  app.whenReady().then(() => {
+    const allowed = ['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'];
+    const ses = session.fromPartition('persist:grammarly');
+    ses.setPermissionRequestHandler((_wc, perm, cb, d) => cb(allowed.includes(perm) && hostIn(d.requestingUrl, ['grammarly.com'])));
+    ses.setPermissionCheckHandler((_wc, perm, origin) => allowed.includes(perm) && hostIn(origin, ['grammarly.com']));
+
+    setupIpc();
+    setupMenus();
+    if (!globalShortcut.register(HOTKEY, showCheck)) {
+      console.warn(`Could not register ${HOTKEY}. Bind "gramalinux --check" in your desktop's keyboard settings.`);
+    }
+    route(process.argv);
+  });
+}
