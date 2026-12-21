@@ -1,13 +1,17 @@
 // Chrome and Electron apps hide their text from accessibility tools unless they
 // start with a flag. This adds the flag through per-user copies of their
 // launchers in ~/.local/share/applications. System files are not changed.
+//
+// Some apps, such as Claude, write their own launcher there and would undo that
+// change. If such a launcher starts a plain command, a small wrapper with the
+// same name goes in a personal folder that comes earlier in PATH.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 export const FLAG = '--force-renderer-accessibility';
 const MARK = 'X-GrammaLinux-Added=true';
-const ANY_MARK = /^X-Gramm?aLinux-Added=true$/m; // includes the app's old name
+const ANY_MARK = /^(?:# )?X-Gramm?aLinux-Added=true$/m; // includes the app's old name
 // Exact launcher names, so that unrelated apps never get the flag. Snap adds
 // the snap's name in front, as in "slack_slack.desktop".
 const APPS = new RegExp(`^(?:[a-z0-9-]+_)?(?:${[
@@ -31,8 +35,16 @@ function list(dir) {
   try { return fs.readdirSync(dir).filter((f) => f.endsWith('.desktop')); } catch { return []; }
 }
 
-function read(file) {
-  try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } // broken link or no access
+// Returns '' for a broken link or a file without access. A limit keeps large
+// program files from being read whole.
+function read(file, limit = 1e6) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return '';
+    const buffer = Buffer.alloc(limit);
+    return buffer.toString('utf8', 0, fs.readSync(fd, buffer, 0, limit, 0));
+  } catch { return ''; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 export function addFlag(text) {
@@ -45,13 +57,34 @@ export function addFlag(text) {
 
 const nameOf = (text, file) => text.match(/^Name=(.*)$/m)?.[1] ?? file;
 
-// Returns the launchers to change, and the names of those the user customised.
-export function findApps(dirs = SYSTEM_DIRS, userDir = USER_DIR) {
+function isProgram(file) {
+  try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+// Decide where a wrapper for a launcher's command can go, or return null.
+export function planWrapper(text, pathVar = process.env.PATH ?? '', homeDir = home) {
+  const command = text.match(/^Exec=([\w.+-]+)(?:\s|$)/m)?.[1];
+  if (!command) return null;
+  const dirs = pathVar.split(':').filter(Boolean);
+  const real = dirs.map((d) => path.join(d, command)).find((f) => isProgram(f) && !ANY_MARK.test(read(f, 300)));
+  if (!real) return null;
+  const dir = dirs.slice(0, dirs.indexOf(path.dirname(real))).find((d) => d.startsWith(`${homeDir}/`));
+  if (!dir) return null;
+  const wrapper = path.join(dir, command);
+  if (fs.lstatSync(wrapper, { throwIfNoEntry: false }) && !ANY_MARK.test(read(wrapper, 300))) return null;
+  return { wrapper, real };
+}
+
+// Returns the apps to change, and the names of those that cannot be changed.
+export function findApps({ dirs = SYSTEM_DIRS, userDir = USER_DIR, pathVar, homeDir } = {}) {
   const apps = new Map();
-  const own = new Map();
+  const own = [];
   for (const file of list(userDir).filter((f) => APPS.test(f))) {
     const text = read(path.join(userDir, file));
-    if (text && !ANY_MARK.test(text) && !text.includes(FLAG)) own.set(file, nameOf(text, file));
+    if (!text || ANY_MARK.test(text) || text.includes(FLAG)) continue;
+    const plan = planWrapper(text, pathVar, homeDir);
+    if (plan) apps.set(file, { ...plan, name: nameOf(text, file) });
+    else own.push(nameOf(text, file));
   }
   for (const dir of dirs) {
     for (const file of list(dir)) {
@@ -63,18 +96,51 @@ export function findApps(dirs = SYSTEM_DIRS, userDir = USER_DIR) {
       apps.set(file, { target, text, name: nameOf(text, file) });
     }
   }
-  return { apps: [...apps.values()], own: [...own.values()] };
+  return { apps: [...apps.values()], own };
 }
 
 export function enableApps(apps) {
   for (const a of apps) {
-    fs.mkdirSync(path.dirname(a.target), { recursive: true });
-    fs.writeFileSync(a.target, addFlag(a.text));
+    const file = a.wrapper ?? a.target;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (a.wrapper) {
+      const quoted = `'${a.real.replaceAll("'", "'\\''")}'`;
+      fs.writeFileSync(file, `#!/bin/sh\n# ${MARK}\nexec ${quoted} ${FLAG} "$@"\n`, { mode: 0o755 });
+      fs.chmodSync(file, 0o755);
+    } else {
+      fs.writeFileSync(file, addFlag(a.text));
+    }
   }
 }
 
-export function restoreApps(userDir = USER_DIR) {
-  const ours = list(userDir).map((f) => path.join(userDir, f)).filter((f) => ANY_MARK.test(read(f)));
+export function restoreApps({ userDir = USER_DIR, homeDir = home } = {}) {
+  const wrappers = ['.local/bin', 'bin'].map((d) => path.join(homeDir, d)).flatMap((d) => {
+    try { return fs.readdirSync(d).map((f) => path.join(d, f)); } catch { return []; }
+  });
+  const ours = [...list(userDir).map((f) => path.join(userDir, f)), ...wrappers].filter((f) => ANY_MARK.test(read(f, 300)));
   ours.forEach((f) => fs.rmSync(f));
   return ours.length;
+}
+
+// Chrome and Electron apps that are running now, and whether they have the flag.
+export function runningApps() {
+  const info = (pid) => {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      return {
+        args: fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' '),
+        parent: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1],
+      };
+    } catch { return null; }
+  };
+  const found = new Map();
+  for (const pid of fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
+    let id = pid;
+    let p = info(id);
+    if (!p?.args.includes('--type=renderer')) continue;
+    while (p && p.args.includes('--type=')) { id = p.parent; p = info(id); }
+    if (!p || id === '1' || id === String(process.pid) || found.has(id)) continue;
+    found.set(id, { name: path.basename(p.args.split(' ')[0]), on: p.args.includes(FLAG) });
+  }
+  return [...found.values()];
 }

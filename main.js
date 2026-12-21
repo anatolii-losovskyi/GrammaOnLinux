@@ -9,7 +9,7 @@ import path from 'node:path';
 import { LocalLinter, Dialect } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
 import { createLive } from './live/live.js';
-import { FLAG, enableApps, findApps, restoreApps } from './live/launchers.js';
+import { FLAG, enableApps, findApps, restoreApps, runningApps } from './live/launchers.js';
 
 const HOME = 'https://app.grammarly.com/';
 const HOTKEY = 'Control+Alt+G';
@@ -256,23 +256,50 @@ function setAutostart(on) {
     `[Desktop Entry]\nType=Application\nName=GrammaLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
 }
 
+function restartHint() {
+  const names = [...new Set(runningApps().filter((a) => !a.on).map((a) => a.name))];
+  return names.length ? `Running now without suggestions: ${names.join(', ')}.\nQuit them completely, also from the tray, and open them again from the app menu.` : '';
+}
+
 async function setupApps() {
+  saveSettings({ askedApps: true });
   const { apps, own } = findApps();
   const skipped = own.length
-    ? `\n\nNot changed, because you have your own launcher for them: ${own.join(', ')}. Add ${FLAG} to their command yourself.` : '';
+    ? `\n\nCannot be changed automatically: ${own.join(', ')}. Add ${FLAG} to the command in their launcher.` : '';
   if (!apps.length) {
     await dialog.showMessageBox({ message: 'No supported Chrome or Electron apps found.', detail: skipped.trim() });
     return;
   }
   const { response } = await dialog.showMessageBox({
-    type: 'question', buttons: ['Cancel', 'Turn on'], defaultId: 1, cancelId: 0,
+    type: 'question', buttons: ['Not now', 'Turn on'], defaultId: 1, cancelId: 0,
     message: 'Turn on live suggestions in these apps?',
-    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nGrammaLinux adds an accessibility option to their launchers, for your user only. `
-      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the same menu.' + skipped,
+    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nThey hide their text by default. GrammaLinux adds an accessibility option to how they start, for your user only. `
+      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the GrammaLinux menu.' + skipped,
   });
   if (response !== 1) return;
-  enableApps(apps);
-  await dialog.showMessageBox({ message: 'Done. Quit these apps completely and open them again from the app menu.' });
+  try {
+    enableApps(apps);
+  } catch (err) {
+    await dialog.showMessageBox({ type: 'error', message: 'Could not change the launchers.', detail: err.message });
+    return;
+  }
+  await dialog.showMessageBox({ message: 'Suggestions are turned on.', detail: restartHint() || 'Open the apps from the app menu.' });
+}
+
+async function showStatus() {
+  const s = live.status();
+  const apps = runningApps();
+  const lines = [
+    s.running ? '✓ Live suggestions are running.' : `✗ Live suggestions are not running.${s.error ? `\n${s.error}` : ''}`,
+    s.last ? `✓ Last text field read: ${s.last.app || 'unknown app'}, ${Math.round((Date.now() - s.last.at) / 1000)} s ago.`
+      : '✗ No text field has been read yet.',
+    ...apps.map((a) => (a.on ? `✓ ${a.name}: turned on.` : `✗ ${a.name}: running without suggestions.`)),
+  ];
+  const hint = restartHint();
+  const detail = `${lines.join('\n')}\n\n${hint ? `${hint}\nIf that does not help, choose “Turn on” below.\n\n` : ''}Suggestions are for English text only.\nGrammaLinux ${app.getVersion()}, ${process.env.XDG_SESSION_TYPE ?? 'unknown'} session.`;
+  const { response } = await dialog.showMessageBox({ message: 'Live suggestions status', detail, buttons: ['Close', 'Copy', 'Turn on in apps…'], defaultId: 0, cancelId: 0 });
+  if (response === 1) await clipboard.writeText(detail);
+  if (response === 2) await setupApps();
 }
 
 async function undoApps() {
@@ -299,6 +326,7 @@ function appItems() {
     { label: liveStatus === 'failed' ? 'Live suggestions (not available, see README)' : 'Live suggestions', type: 'checkbox', checked: loadSettings().live !== false, click: (i) => setLive(i.checked) },
     { label: 'Turn on in Chrome and Electron apps…', click: setupApps },
     { label: 'Undo changes to those apps', click: undoApps },
+    { label: 'Why are there no suggestions?', click: showStatus },
     { label: 'Clear list of turned-off apps', click: () => saveSettings({ liveBlocked: [] }) },
     { type: 'separator' },
     {
@@ -376,5 +404,8 @@ if (viaXWayland) {
     });
     if (loadSettings().live !== false) live.start();
     route(process.argv);
+    // Ask once, because nothing appears in Chrome and Electron apps until then.
+    if (!process.argv.includes('--hidden') && !process.argv.includes('--check')
+      && loadSettings().live !== false && !loadSettings().askedApps && findApps().apps.length) setupApps();
   });
 }

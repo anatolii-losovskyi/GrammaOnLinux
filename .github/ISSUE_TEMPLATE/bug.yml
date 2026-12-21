@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you were writing in
+      placeholder: Chrome, Slack, Text Editor…
+  - type: textarea
+    id: status
+    attributes:
+      label: Status
+      description: In the GrammaLinux menu choose "Why are there no suggestions?", press Copy, and paste it here. Please do not include private text.
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: Ubuntu 26.04, GNOME, Wayland
+    validations:
+      required: true

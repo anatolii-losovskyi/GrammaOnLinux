@@ -18,6 +18,8 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   let proc, win, state, pending;
   let open = false;
   let failures = 0;
+  let last; // app and time of the last text field that was read
+  let error = '';
   let nextId = 1;
   const dismissed = new Set();
   const replacements = new Map(); // command id -> new text
@@ -117,7 +119,10 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
       lint('Ready.').catch((e) => console.error('Checker failed to load:', e));
     }
     if (msg.type === 'clear') { pending = null; hide(); }
-    if (msg.type === 'text') { pending = msg; check(msg).catch((e) => console.error('Live check failed:', e)); }
+    if (msg.type === 'text') {
+      last = { app: msg.app, at: Date.now() };
+      pending = msg; check(msg).catch((e) => console.error('Live check failed:', e));
+    }
     if (msg.type === 'fixed') {
       const text = replacements.get(msg.id);
       replacements.delete(msg.id);
@@ -128,7 +133,8 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   function start() {
     if (proc) return;
     const python = process.env.GRAMMALINUX_PYTHON || '/usr/bin/python3';
-    const child = proc = spawn(python, [SCRIPT], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = proc = spawn(python, [SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stderr.setEncoding('utf8').on('data', (d) => { error = (error + d).slice(-600); process.stderr.write(d); });
     child.stdin.on('error', () => {});
     readline.createInterface({ input: child.stdout }).on('line', onMessage);
     const ended = () => {
@@ -138,7 +144,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
       if (++failures < 3) setTimeout(() => { if (getSettings().live !== false) start(); }, 2000);
       else onStatus('failed');
     };
-    child.on('error', ended);
+    child.on('error', (err) => { error = err.message; ended(); });
     child.on('exit', ended);
   }
 
@@ -185,5 +191,6 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   });
   app.on('will-quit', () => { const c = proc; proc = null; c?.kill(); });
 
-  return { start, stop };
+  const status = () => ({ running: !!proc, last, error: error.trim() });
+  return { start, stop, status };
 }

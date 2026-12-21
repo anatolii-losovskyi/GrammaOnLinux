@@ -27,7 +27,17 @@ Live suggestions read the text field you are typing in through AT-SPI, the Linux
 
 Chrome, Claude, Slack, Discord, VS Code and similar apps hide their text from accessibility tools by default. In the GrammaLinux menu choose **Turn on in Chrome and Electron apps…**, then quit those apps completely and open them again from the app menu.
 
-This adds `--force-renderer-accessibility` to per-user copies of their launchers in `~/.local/share/applications`. System files are not changed. If an app stops opening after an update, undo and turn it on again: **Undo changes to those apps** removes the copies. With the option on, other accessibility tools can read text in those apps too, and the apps may use a little more memory.
+This adds `--force-renderer-accessibility` to per-user copies of their launchers in `~/.local/share/applications`. Apps that generate their own launcher, such as Claude, get a small wrapper in `~/.local/bin` instead. System files are not changed. With the option on, other accessibility tools can read text in those apps too, and the apps may use a little more memory.
+
+**Undo changes to those apps** removes everything that was added. If an app stops opening after an update, undo and turn it on again.
+
+## No suggestions?
+
+Choose **Why are there no suggestions?** in the GrammaLinux menu. It shows whether live suggestions are running, which text field was read last, and which apps still need a restart. Common causes:
+
+- The app was not restarted completely. Many apps keep running in the tray after you close the window.
+- The text is not in English.
+- The app was opened by another program, or by autostart, instead of the app menu.
 
 ## Limits
 
@@ -38,13 +48,17 @@ This adds `--force-renderer-accessibility` to per-user copies of their launchers
 - Apps that draw their own text, such as Google Docs, may not work.
 - Google may refuse "Sign in with Google" inside embedded apps. If so, set a password with "Forgot password" on Grammarly's page and sign in with your email.
 
-**Status: early version (0.3.0).** Tested on X11 with Electron and GTK apps. On Wayland the app runs through XWayland, and this needs more testing. Reports are welcome in Issues.
+**Status: early version (0.4.0).** Tested on X11 with Electron and GTK apps. On Wayland the app runs through XWayland, and this needs more testing. Reports are welcome in Issues.
 
 ## Similar projects
 
 - [gram](https://github.com/v3rse/gram): AI fixes and rewrites, aimed at Hyprland
 - [grammalocal](https://github.com/jere344/grammalocal): French and English check of selected text on GNOME
 - [GSpot](https://github.com/Xeven777/gspot): writing assistant for macOS, with a clipboard workflow on Linux
+
+## Install
+
+Download the latest version from [Releases](https://github.com/anatolii-losovskyi/grammalinux/releases). If there is none yet, build it as described below.
 
 ## Run from source
 
@@ -65,11 +79,11 @@ This creates a `.deb` and an `.AppImage` (x86_64) in `dist/`.
 
 Ubuntu, Debian, Mint:
 
-    sudo apt install ./dist/grammalinux-0.3.0-amd64.deb
+    sudo apt install ./dist/grammalinux-0.4.0-amd64.deb
 
 Other distributions:
 
-    ./dist/grammalinux-0.3.0-x86_64.AppImage
+    ./dist/grammalinux-0.4.0-x86_64.AppImage
 
 ## If the hotkey does nothing
 
@@ -83,6 +97,8 @@ For the AppImage, use its full path followed by `--check`.
 
 - Closing the window keeps the app running for the hotkey. Quit with Ctrl+Q or from the tray icon.
 - Settings are in `~/.config/GrammaLinux`.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed and [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
 
 ## License
 
