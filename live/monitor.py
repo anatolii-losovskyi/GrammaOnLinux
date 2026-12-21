@@ -2,7 +2,7 @@
 """Watches the focused text field through AT-SPI, the Linux accessibility API.
 
 Writes one JSON message per line to stdout and reads commands from stdin.
-Text goes only to the GramaLinux process that started this script. Password
+Text goes only to the GrammaLinux process that started this script. Password
 fields and terminals are never read.
 """
 import json
@@ -149,7 +149,7 @@ def units_to_chars(text, units):
 
 def fix(cmd):
     """Replace a word directly, or select it so that the user can paste."""
-    if cmd["gen"] != generation or cmd["segment"] >= len(segments):
+    if cmd["gen"] != generation or not 0 <= cmd["segment"] < len(segments):
         return "stale"
     obj, text = segments[cmd["segment"]]
     start = units_to_chars(text, cmd["start"])
@@ -159,12 +159,17 @@ def fix(cmd):
         schedule()
         return "stale"
     if obj.get_editable_text_iface():
+        caret = Atspi.Text.get_caret_offset(obj)
         try:
             Atspi.EditableText.delete_text(obj, start, end)
             if new:
                 Atspi.EditableText.insert_text(obj, start, new, len(new.encode()))
             if Atspi.Text.get_text(obj, start, start + len(new)) == new and \
                     Atspi.Text.get_character_count(obj) == len(text) - len(old) + len(new):
+                # Put the cursor back where the user was writing.
+                if caret >= end:
+                    caret += len(new) - len(old)
+                Atspi.Text.set_caret_offset(obj, max(0, caret))
                 schedule()
                 return "done"
         except GLib.Error:
@@ -189,8 +194,8 @@ def on_stdin(channel, condition):
         except GLib.Error:
             result = "failed"
         send(type="fixed", id=cmd["id"], result=result)
-    except (ValueError, KeyError):
-        pass
+    except Exception as err:  # a bad command must not stop this loop
+        print(f"Ignored command: {err}", file=sys.stderr)
     return True
 
 

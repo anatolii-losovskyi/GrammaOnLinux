@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('gramalinux', {
+contextBridge.exposeInMainWorld('grammalinux', {
   onText: (fn) => ipcRenderer.on('text', (_e, text) => fn(text)),
   lint: (text) => ipcRenderer.invoke('lint', text),
   copy: (text) => ipcRenderer.invoke('copy', text),

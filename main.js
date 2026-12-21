@@ -1,4 +1,4 @@
-// GramaLinux: unofficial Linux desktop client for the Grammarly web editor,
+// GrammaLinux: unofficial Linux desktop client for the Grammarly web editor,
 // plus a hotkey window that checks selected text offline with Harper.
 import {
   app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut,
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { LocalLinter, Dialect } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
 import { createLive } from './live/live.js';
-import { enableApps, findApps, restoreApps } from './live/launchers.js';
+import { FLAG, enableApps, findApps, restoreApps } from './live/launchers.js';
 
 const HOME = 'https://app.grammarly.com/';
 const HOTKEY = 'Control+Alt+G';
@@ -31,7 +31,25 @@ app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
 
 // Wayland does not let an app place its own windows, which the suggestion badge
 // needs, so restart once through XWayland when it is available.
-const viaXWayland = process.env.WAYLAND_DISPLAY && process.env.DISPLAY && !app.commandLine.hasSwitch('ozone-platform');
+// Electron fills in this switch itself, so check its value, not its presence.
+const X11_FLAG = '--ozone-platform=x11';
+const viaXWayland = process.env.DISPLAY && !process.argv.includes(X11_FLAG)
+  && app.commandLine.getSwitchValue('ozone-platform') === 'wayland';
+
+// The app was called GramaLinux up to 0.2.0. Keep its settings and sign-in.
+function migrateOldName() {
+  const config = app.getPath('appData');
+  const from = path.join(config, 'GramaLinux');
+  const to = path.join(config, 'GrammaLinux');
+  const running = fs.lstatSync(path.join(from, 'SingletonLock'), { throwIfNoEntry: false });
+  if (!fs.existsSync(from) || running || fs.existsSync(path.join(to, 'Partitions'))) return;
+  try {
+    fs.cpSync(from, to, { recursive: true, force: true });
+    fs.rmSync(from, { recursive: true, force: true });
+  } catch (err) {
+    console.warn('Could not move the old settings:', err.message);
+  }
+}
 
 /* ---------- helpers ---------- */
 
@@ -72,7 +90,7 @@ function guardRemote(win) {
   // Always show which site is loaded, so a sign-in page can be recognised.
   const title = () => {
     const host = parse(wc.getURL())?.hostname;
-    win.setTitle(host ? `${host} – GramaLinux` : 'GramaLinux');
+    win.setTitle(host ? `${host} – GrammaLinux` : 'GrammaLinux');
   };
   win.on('page-title-updated', (e) => { e.preventDefault(); title(); });
   wc.on('did-navigate', title);
@@ -105,7 +123,7 @@ function guardRemote(win) {
 
 function showMain() {
   if (!mainWin) {
-    mainWin = new BrowserWindow({ width: 1240, height: 820, icon: ICON, title: 'GramaLinux', webPreferences: remotePrefs });
+    mainWin = new BrowserWindow({ width: 1240, height: 820, icon: ICON, title: 'GrammaLinux', webPreferences: remotePrefs });
     guardRemote(mainWin);
     mainWin.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
       if (isMainFrame && code !== -3) {
@@ -158,7 +176,7 @@ function showCheck() {
   }
   checkWin = new BrowserWindow({
     width: 860, height: 560, minWidth: 560, minHeight: 360, icon: ICON,
-    title: 'Quick check – GramaLinux', autoHideMenuBar: true, show: false,
+    title: 'Quick check – GrammaLinux', autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(DIR, 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
   });
   checkWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -227,7 +245,7 @@ function setupIpc() {
 
 /* ---------- tray, menu, autostart ---------- */
 
-const autostartPath = () => path.join(app.getPath('appData'), 'autostart', 'gramalinux.desktop');
+const autostartPath = () => path.join(app.getPath('appData'), 'autostart', 'grammalinux.desktop');
 
 function setAutostart(on) {
   if (!on) { fs.rmSync(autostartPath(), { force: true }); return; }
@@ -235,20 +253,22 @@ function setAutostart(on) {
   const args = app.isPackaged ? '' : ` "${DIR}"`;
   fs.mkdirSync(path.dirname(autostartPath()), { recursive: true });
   fs.writeFileSync(autostartPath(),
-    `[Desktop Entry]\nType=Application\nName=GramaLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
+    `[Desktop Entry]\nType=Application\nName=GrammaLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
 }
 
 async function setupApps() {
-  const apps = findApps();
+  const { apps, own } = findApps();
+  const skipped = own.length
+    ? `\n\nNot changed, because you have your own launcher for them: ${own.join(', ')}. Add ${FLAG} to their command yourself.` : '';
   if (!apps.length) {
-    await dialog.showMessageBox({ message: 'No supported Chrome or Electron apps found.' });
+    await dialog.showMessageBox({ message: 'No supported Chrome or Electron apps found.', detail: skipped.trim() });
     return;
   }
   const { response } = await dialog.showMessageBox({
     type: 'question', buttons: ['Cancel', 'Turn on'], defaultId: 1, cancelId: 0,
     message: 'Turn on live suggestions in these apps?',
-    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nGramaLinux adds an accessibility option to their launchers, for your user only. `
-      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the same menu.',
+    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nGrammaLinux adds an accessibility option to their launchers, for your user only. `
+      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the same menu.' + skipped,
   });
   if (response !== 1) return;
   enableApps(apps);
@@ -268,6 +288,7 @@ function setLive(on) {
 function setDialect(name) {
   saveSettings({ dialect: name });
   linter = undefined;
+  setupMenus();
 }
 
 function appItems() {
@@ -286,7 +307,7 @@ function appItems() {
         label: d, type: 'radio', checked: (loadSettings().dialect ?? 'American') === d, click: () => setDialect(d),
       })),
     },
-    { label: 'Start at login', type: 'checkbox', checked: fs.existsSync(autostartPath()), click: (i) => setAutostart(i.checked) },
+    { label: 'Start at login', type: 'checkbox', checked: fs.existsSync(autostartPath()), click: (i) => { setAutostart(i.checked); setupMenus(); } },
     { label: 'Sign out of Grammarly…', click: signOut },
     { type: 'separator' },
     { label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() },
@@ -295,7 +316,7 @@ function appItems() {
 
 function setupMenus() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'GramaLinux', submenu: appItems() },
+    { label: 'GrammaLinux', submenu: appItems() },
     { role: 'editMenu' },
     {
       label: 'View',
@@ -309,7 +330,7 @@ function setupMenus() {
   ]));
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 22, height: 22 }));
-    tray.setToolTip('GramaLinux');
+    tray.setToolTip('GrammaLinux');
     tray.on('click', showMain);
   }
   tray.setContextMenu(Menu.buildFromTemplate(appItems()));
@@ -323,11 +344,12 @@ function route(argv) {
 }
 
 if (viaXWayland) {
-  app.relaunch({ execPath: process.env.APPIMAGE || process.execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.relaunch({ execPath: process.env.APPIMAGE || process.execPath, args: [...process.argv.slice(1), X11_FLAG] });
   app.exit(0);
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  migrateOldName();
   app.on('second-instance', (_e, argv) => app.whenReady().then(() => route(argv)));
   app.on('before-quit', () => { quitting = true; });
   app.on('window-all-closed', () => {}); // stay available for the hotkey
@@ -339,10 +361,12 @@ if (viaXWayland) {
     ses.setPermissionRequestHandler((_wc, perm, cb, d) => cb(allowed.includes(perm) && hostIn(d.requestingUrl, ['grammarly.com'])));
     ses.setPermissionCheckHandler((_wc, perm, origin) => allowed.includes(perm) && hostIn(origin, ['grammarly.com']));
 
+    const oldAutostart = path.join(app.getPath('appData'), 'autostart', 'gramalinux.desktop');
+    if (fs.existsSync(oldAutostart)) { fs.rmSync(oldAutostart); setAutostart(true); }
     setupIpc();
     setupMenus();
     if (!globalShortcut.register(HOTKEY, showCheck)) {
-      console.warn(`Could not register ${HOTKEY}. Bind "gramalinux --check" in your desktop's keyboard settings.`);
+      console.warn(`Could not register ${HOTKEY}. Bind "grammalinux --check" in your desktop's keyboard settings.`);
     }
     live = createLive({
       lint: lintText,

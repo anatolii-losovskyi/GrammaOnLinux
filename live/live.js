@@ -20,6 +20,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   let failures = 0;
   let nextId = 1;
   const dismissed = new Set();
+  const replacements = new Map(); // command id -> new text
 
   function place() {
     const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -31,7 +32,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     if (win) return;
     win = new BrowserWindow({
       ...SMALL, show: false, frame: false, transparent: true, resizable: false, hasShadow: false,
-      focusable: false, skipTaskbar: true, alwaysOnTop: true, title: 'GramaLinux suggestions',
+      focusable: false, skipTaskbar: true, alwaysOnTop: true, title: 'GrammaLinux suggestions',
       webPreferences: { preload: path.join(ROOT, 'live', 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
     });
     win.setVisibleOnAllWorkspaces(true);
@@ -56,21 +57,29 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     win?.hide();
   }
 
-  // Harper is English only, so skip text that is clearly something else.
-  async function usable(text) {
+  // Harper is English only. Return null for text in another language: another
+  // script, or mostly unknown words. English with many typos must still pass.
+  async function lintEnglish(text) {
     const letters = count(text, LETTERS);
-    if (!letters || count(text, LATIN) / letters < 0.7) return false;
-    return text.trim().split(/\s+/).length < 6 || isEnglish(text);
+    if (count(text, LATIN) / letters < 0.7) return null;
+    const found = await lint(text);
+    const words = text.match(/[\p{L}'’]+/gu)?.length ?? 0;
+    const unknown = found.filter((i) => /spelling/i.test(i.kind)).length;
+    if (words >= 3 && unknown / words >= 0.5 && !await isEnglish(text)) return null;
+    return found;
   }
 
   async function check(msg) {
     if ((getSettings().liveBlocked ?? []).includes(msg.app)) { hide(); return; }
     const issues = [];
     let checked = 0;
+    let skipped = 0;
     for (const [segment, text] of msg.segments.entries()) {
-      if (!await usable(text)) continue;
+      if (!count(text, LETTERS)) continue;
+      const found = await lintEnglish(text);
+      if (!found) { skipped++; continue; }
       checked++;
-      for (const i of await lint(text)) {
+      for (const i of found) {
         const word = text.slice(i.start, i.end);
         if (word.includes('\ufffc') || dismissed.has(word + i.message)) continue;
         if (count(word, LETTERS) !== count(word, LATIN)) continue;
@@ -80,7 +89,8 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
       }
     }
     if (pending !== msg) return; // newer text arrived meanwhile
-    if (!checked) { hide(); return; }
+    // Never show a tick for text that was only partly checked.
+    if (!checked || (skipped && !issues.length)) { hide(); return; }
     state = { gen: msg.gen, app: msg.app, issues };
     if (!issues.length) open = false;
     ensureWindow();
@@ -89,21 +99,35 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     win.showInactive();
   }
 
+  // Use the clipboard only when the app did not accept a direct edit.
+  async function offerPaste(result, text) {
+    if (text) await clipboard.writeText(text);
+    if (result === 'selected') push(text ? 'Word selected. Press Ctrl+V to replace it.' : 'Text selected. Press Delete to remove it.');
+    else push(text ? 'This app does not allow changes. The fix is copied, paste it yourself.' : 'This app does not allow changes. Remove the text yourself.');
+  }
+
   function onMessage(line) {
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
-    if (msg.type === 'ready') { failures = 0; onStatus('on'); }
+    if (msg.type === 'ready') {
+      failures = 0;
+      onStatus('on');
+      // Load the checker and the badge now, so the first check is not late.
+      ensureWindow();
+      lint('Ready.').catch((e) => console.error('Checker failed to load:', e));
+    }
     if (msg.type === 'clear') { pending = null; hide(); }
     if (msg.type === 'text') { pending = msg; check(msg).catch((e) => console.error('Live check failed:', e)); }
     if (msg.type === 'fixed') {
-      if (msg.result === 'selected') push('Word selected. Press Ctrl+V to replace it.');
-      if (msg.result === 'failed') push('This app does not allow changes. The fix is copied, paste it yourself.');
+      const text = replacements.get(msg.id);
+      replacements.delete(msg.id);
+      if (msg.result === 'selected' || msg.result === 'failed') offerPaste(msg.result, text).catch(console.error);
     }
   }
 
   function start() {
     if (proc) return;
-    const python = process.env.GRAMALINUX_PYTHON || '/usr/bin/python3';
+    const python = process.env.GRAMMALINUX_PYTHON || '/usr/bin/python3';
     const child = proc = spawn(python, [SCRIPT], { stdio: ['pipe', 'pipe', 'inherit'] });
     child.stdin.on('error', () => {});
     readline.createInterface({ input: child.stdout }).on('line', onMessage);
@@ -131,13 +155,14 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     if (win && e.sender === win.webContents && state) fn(arg);
   });
   on('live-toggle', () => { open = !open && state.issues.length > 0; place(); push(); });
-  on('live-fix', async ({ issue, fix }) => {
+  on('live-fix', ({ issue, fix }) => {
     const i = state.issues[issue];
     const f = i?.fixes[fix];
     if (!f || !proc) return;
     const text = f.kind === 1 ? '' : f.kind === 2 ? i.word + f.text : f.text;
-    if (text) await clipboard.writeText(text);
-    proc?.stdin.write(JSON.stringify({ id: nextId++, gen: state.gen, segment: i.segment, start: i.start, end: i.end, text }) + '\n');
+    const id = nextId++;
+    replacements.set(id, text);
+    proc.stdin.write(JSON.stringify({ id, gen: state.gen, segment: i.segment, start: i.start, end: i.end, text }) + '\n');
   });
   on('live-ignore', (n) => {
     const i = state.issues[n];

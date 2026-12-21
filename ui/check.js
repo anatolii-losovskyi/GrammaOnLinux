@@ -54,7 +54,7 @@ function drawIssues() {
     }
     if (/spelling|typo/i.test(issue.kind) && !/\s/.test(word)) {
       const b = el('button', 'quiet', 'Add to dictionary');
-      b.onclick = async () => { await window.gramalinux.addWord(word); check(); };
+      b.onclick = async () => { await window.grammalinux.addWord(word); check(); };
       row.append(b);
     }
     li.append(row);
@@ -67,7 +67,7 @@ async function check() {
   const id = ++run;
   const text = box.value;
   try {
-    const found = text.trim() ? await window.gramalinux.lint(text) : [];
+    const found = text.trim() ? await window.grammalinux.lint(text) : [];
     if (id !== run) return;
     issues = found.sort((a, b) => a.start - b.start);
     $('status').textContent = !text.trim() ? 'No text yet'
@@ -101,18 +101,20 @@ $('fixall').onclick = () => {
   let limit = Infinity;
   for (const i of [...issues].reverse()) {
     if (!i.fixes.length || i.end > limit) continue;
+    // An unknown capitalised word is often a name, so leave it to the user.
+    if (/spelling/i.test(i.kind) && /^\p{Lu}/u.test(text.slice(i.start, i.end))) continue;
     text = applyFix(text, i, i.fixes[0]);
     limit = i.start;
   }
   setText(text);
 };
 $('copy').onclick = async () => {
-  await window.gramalinux.copy(box.value);
+  await window.grammalinux.copy(box.value);
   $('copy').textContent = 'Copied';
   setTimeout(() => { $('copy').textContent = 'Copy text'; }, 1200);
 };
-$('paste').onclick = async () => setText(await window.gramalinux.clipboard());
-$('grammarly').onclick = () => window.gramalinux.openGrammarly(box.value);
+$('paste').onclick = async () => setText(await window.grammalinux.clipboard());
+$('grammarly').onclick = () => window.grammalinux.openGrammarly(box.value);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
 
-window.gramalinux.onText(setText);
+window.grammalinux.onText(setText);
