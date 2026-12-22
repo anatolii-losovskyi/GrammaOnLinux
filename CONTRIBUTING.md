@@ -21,5 +21,3 @@ Commits made with Claude's help end with this line:
     Co-Authored-By: Claude <noreply@anthropic.com>
 
 To publish a version, update `package.json` and `CHANGELOG.md`, run the **Release** workflow under Actions, then check and publish the draft.
-
-This project is written together with Claude. If AI helped with your commit, please say so with a `Co-authored-by` line.

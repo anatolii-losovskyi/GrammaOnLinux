@@ -133,8 +133,6 @@ Other distributions:
 
 ## How it was made
 
-**Co-authored by [Anatolii](https://github.com/anatolii-losovskyi) and Claude (Anthropic).**
-
 GrammaLinux is by [Anatolii](https://github.com/anatolii-losovskyi), co-authored with Claude, Anthropic's AI assistant. The idea, direction and real-world testing are Anatolii's. Claude Opus wrote the app, and Claude Fable tested it independently twice and found bugs that were then fixed. The offline grammar engine is [Harper](https://github.com/Automattic/harper) by Elijah Potter and Automattic. Neither Anthropic nor Automattic is behind this project.
 
 ## License
