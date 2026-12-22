@@ -18,8 +18,32 @@ function label(fix) {
   return fix.kind === 2 ? `Add “${fix.text}”` : fix.text;
 }
 
-$('badge').onclick = () => window.live.toggle();
+// A press that moves drags the badge. One that does not move is a click.
+let from;
+let moved = false;
+const badge = $('badge');
+badge.onpointerdown = (e) => {
+  if (e.button !== 0) return;
+  from = { x: e.screenX, y: e.screenY };
+  moved = false;
+  badge.setPointerCapture(e.pointerId);
+};
+badge.onpointermove = (e) => {
+  if (!from) return;
+  if (!moved && Math.hypot(e.screenX - from.x, e.screenY - from.y) < 5) return;
+  if (!moved) window.live.drag('start', from.x, from.y);
+  moved = true;
+  window.live.drag('move', e.screenX, e.screenY);
+};
+badge.onpointerup = (e) => {
+  if (moved) window.live.drag('end', e.screenX, e.screenY);
+  from = null;
+};
+badge.onclick = () => { if (!moved) window.live.toggle(); moved = false; };
+document.documentElement.onpointerenter = () => window.live.hold(true);
+document.documentElement.onpointerleave = () => window.live.hold(false);
 $('close').onclick = () => window.live.toggle();
+$('pause').onclick = () => window.live.pause();
 $('block').onclick = () => window.live.block();
 
 window.live.onState((s) => {
@@ -33,7 +57,9 @@ window.live.onState((s) => {
   $('note').textContent = s.note;
   $('note').hidden = !s.note;
   $('block').textContent = `Turn off in ${s.app || 'this app'}`;
+  document.body.classList.toggle('single', s.word !== null);
   $('issues').replaceChildren(...s.issues.map((issue, i) => {
+    if (s.word !== null && s.word !== i) return '';
     const li = el('li');
     const context = el('p', 'context');
     context.append(issue.before, el('b', '', issue.word), issue.after);

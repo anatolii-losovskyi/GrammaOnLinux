@@ -17,7 +17,7 @@ Grammarly has desktop apps for Windows and macOS, but not for Linux. GrammaLinux
 | Feature | Checked by | Where your text goes |
 | --- | --- | --- |
 | **Grammarly window**: the Grammarly web editor with your account | Grammarly | Grammarly, as on their website |
-| **Live suggestions**: a badge with fixes while you write in other apps | Harper, offline | Stays on your computer |
+| **Live suggestions**: underlined mistakes, a card with fixes and a movable badge in other apps | Harper, offline | Stays on your computer |
 | **Quick check**: select text and press **Ctrl+Alt+G** | Harper, offline | Stays on your computer |
 
 You sign in on Grammarly's own page. GrammaLinux never reads or stores your password, and it does not use Grammarly's private APIs.
@@ -35,6 +35,20 @@ It also has a personal dictionary, American, British, Canadian and Australian En
 **Other distributions:** download the `.AppImage`, make it executable and run it. Live suggestions also need the Python GObject bindings, the AT-SPI typelib and `at-spi2-core` from your distribution.
 
 If there is no release yet, build it from source as described below.
+
+## Live suggestions
+
+- Mistakes are underlined in the app you are writing in. Point at a word to see the fix, and click it to apply it.
+- The badge shows how many mistakes were found. Click it for the full list, or drag it anywhere. Its place is remembered for each app.
+- **Pause 1 hour** and **Turn off** in the list work for the current app.
+
+**GNOME on Wayland** (the default on Ubuntu) needs a small GNOME Shell extension for the underlines and for applying fixes with one click. GrammaLinux offers to install it on first start, and it begins to work after you log out and in. Without it you still get the badge.
+
+| Desktop | Badge | Underlines | One-click fixes |
+| --- | --- | --- | --- |
+| GNOME on Wayland, with the extension | Yes | Yes | Yes |
+| Any desktop on X11 | Yes | Yes | Yes |
+| Other Wayland desktops, such as KDE Plasma | Yes, in the screen corner | No | In apps that allow direct edits. Others need Ctrl+V |
 
 ## Turning on live suggestions in Chrome and Electron apps
 
@@ -62,18 +76,22 @@ For the AppImage, use its full path followed by `--check`.
 
 ## Privacy
 
-Live suggestions read the text field you are typing in through AT-SPI, the Linux accessibility interface. The text is checked on your computer with [Harper](https://github.com/Automattic/harper) and is not saved or sent anywhere. Password fields and terminal apps are skipped, but a terminal inside another app, such as VS Code, may be read. When an app does not accept direct edits, the chosen fix goes to your clipboard. While it runs, GrammaLinux asks the desktop to turn accessibility on for your session. You can turn live suggestions off completely, or for one app.
+Live suggestions read the text field you are typing in through AT-SPI, the Linux accessibility interface. The text is checked on your computer with [Harper](https://github.com/Automattic/harper) and is not saved or sent anywhere. Password fields and terminal apps are skipped, but a terminal inside another app, such as VS Code, may be read. When an app does not accept direct edits, the fix is pasted through the clipboard, and your copied text is put back afterwards. Copied images are not put back. While it runs, GrammaLinux asks the desktop to turn accessibility on for your session. You can turn live suggestions off completely, or for one app.
+
+The optional GNOME extension tells GrammaLinux the position and process number of the active window, draws the underlines, and can press only Ctrl+V and Delete. Other programs running as your user could ask it for the same things.
 
 ## Limits
 
 - Live and quick checks use Harper, not Grammarly. They support English only and catch fewer mistakes. Text in other languages is skipped, although a few short phrases may still be flagged. In very long fields only the first 20,000 characters are checked live.
-- Suggestions appear in a corner badge, not as underlines inside the other app.
-- In apps that do not allow direct edits, choosing a fix selects the word and copies the correction. Press Ctrl+V to replace it.
+- Underlines need the app to report where its text is. Some do not, such as GTK 4 apps on X11. They show only the badge.
+- Terminals are not supported, so there are no suggestions for Claude Code or other tools inside a terminal. A terminal mixes your text with program output, and secrets could be read by mistake.
+- VS Code's editor shows its text only when its own setting `editor.accessibilitySupport` is `on`.
+- Ready-made packages are for 64-bit Intel and AMD computers only.
 - An app that was already open when GrammaLinux first started may need a restart before suggestions work in it.
 - Apps that draw their own text, such as Google Docs, may not work.
 - Google may refuse "Sign in with Google" inside embedded apps. If so, set a password with "Forgot password" on Grammarly's page and sign in with your email.
 
-**Status: early version (0.4.0).** Tested on X11 with Electron and GTK apps. On Wayland the app runs through XWayland, and this needs more testing. Reports are welcome in Issues.
+**Status: early version (0.5.0).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
 
 ## Good to know
 

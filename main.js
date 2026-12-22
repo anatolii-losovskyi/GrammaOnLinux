@@ -9,6 +9,7 @@ import path from 'node:path';
 import { LocalLinter, Dialect } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
 import { createLive } from './live/live.js';
+import * as gnome from './live/gnome.js';
 import { FLAG, enableApps, findApps, restoreApps, runningApps } from './live/launchers.js';
 
 const HOME = 'https://app.grammarly.com/';
@@ -286,6 +287,35 @@ async function setupApps() {
   await dialog.showMessageBox({ message: 'Suggestions are turned on.', detail: restartHint() || 'Open the apps from the app menu.' });
 }
 
+async function setupUnderlines() {
+  saveSettings({ askedUnderlines: true });
+  const { response } = await dialog.showMessageBox({
+    type: 'question', buttons: ['Not now', 'Install'], defaultId: 1, cancelId: 0,
+    message: 'Underline mistakes inside other apps?',
+    detail: 'On Wayland only GNOME itself knows where windows are, so this needs a small GNOME Shell extension that comes with GrammaLinux. '
+      + 'It reads the position of the active window, draws the underlines, and can press only Ctrl+V and Delete to apply a fix that you choose. '
+      + 'Other programs running as your user could ask it for the same things.\n\nIt starts after you log out and log in again.',
+  });
+  if (response !== 1) return;
+  try {
+    gnome.install();
+    setupMenus();
+    await dialog.showMessageBox({ message: 'Installed. Log out and log in again to see underlines.' });
+  } catch (err) {
+    await dialog.showMessageBox({ type: 'error', message: 'Could not install the extension.', detail: err.message });
+  }
+}
+
+async function removeUnderlines() {
+  try {
+    gnome.uninstall();
+    setupMenus();
+    await dialog.showMessageBox({ message: 'The GNOME extension was removed.' });
+  } catch (err) {
+    await dialog.showMessageBox({ type: 'error', message: 'Could not remove the extension.', detail: err.message });
+  }
+}
+
 async function showStatus() {
   const s = live.status();
   const apps = runningApps();
@@ -293,6 +323,7 @@ async function showStatus() {
     s.running ? '✓ Live suggestions are running.' : `✗ Live suggestions are not running.${s.error ? `\n${s.error}` : ''}`,
     s.last ? `✓ Last text field read: ${s.last.app || 'unknown app'}, ${Math.round((Date.now() - s.last.at) / 1000)} s ago.`
       : '✗ No text field has been read yet.',
+    ...(gnome.isGnomeWayland() ? [gnome.isInstalled() ? '✓ GNOME extension for underlines is installed. It starts after you log in again.' : '✗ GNOME extension for underlines is not installed.'] : []),
     ...apps.map((a) => (a.on ? `✓ ${a.name}: turned on.` : `✗ ${a.name}: running without suggestions.`)),
   ];
   const hint = restartHint();
@@ -305,6 +336,11 @@ async function showStatus() {
 async function undoApps() {
   const n = restoreApps();
   await dialog.showMessageBox({ message: n ? `Restored ${n} launcher${n === 1 ? '' : 's'}. Restart those apps.` : 'There is nothing to undo.' });
+}
+
+async function askOnce() {
+  if (!loadSettings().askedApps && findApps().apps.length) await setupApps();
+  if (!loadSettings().askedUnderlines && gnome.isGnomeWayland() && !gnome.isInstalled()) await setupUnderlines();
 }
 
 function setLive(on) {
@@ -327,6 +363,8 @@ function appItems() {
     { label: 'Turn on in Chrome and Electron apps…', click: setupApps },
     { label: 'Undo changes to those apps', click: undoApps },
     { label: 'Why are there no suggestions?', click: showStatus },
+    ...(!gnome.isGnomeWayland() ? [] : gnome.isInstalled() ? [{ label: 'Remove underlines from GNOME', click: removeUnderlines }] : [{ label: 'Underline mistakes in GNOME…', click: setupUnderlines }]),
+    { label: 'Reset badge position', click: () => saveSettings({ badge: {} }) },
     { label: 'Clear list of turned-off apps', click: () => saveSettings({ liveBlocked: [] }) },
     { type: 'separator' },
     {
@@ -404,8 +442,8 @@ if (viaXWayland) {
     });
     if (loadSettings().live !== false) live.start();
     route(process.argv);
-    // Ask once, because nothing appears in Chrome and Electron apps until then.
-    if (!process.argv.includes('--hidden') && !process.argv.includes('--check')
-      && loadSettings().live !== false && !loadSettings().askedApps && findApps().apps.length) setupApps();
+    try { gnome.refresh(); } catch (err) { console.warn('Could not update the GNOME extension:', err.message); }
+    // Ask once each, because these need the user's permission.
+    if (!process.argv.includes('--hidden') && !process.argv.includes('--check') && loadSettings().live !== false) askOnce();
   });
 }

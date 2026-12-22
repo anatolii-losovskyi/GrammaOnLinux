@@ -9,6 +9,8 @@ const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'live', 'monitor.py').replace('app.asar', 'app.asar.unpacked');
 const SMALL = { width: 64, height: 64 };
 const LARGE = { width: 360, height: 420 };
+const WORD = { width: 360, height: 160 };
+const HOUR = 60 * 60 * 1000;
 
 const LETTERS = /\p{L}/gu;
 const LATIN = /\p{Script=Latin}/gu;
@@ -17,17 +19,139 @@ const count = (text, re) => (text.match(re) ?? []).length;
 export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings, onStatus }) {
   let proc, win, state, pending;
   let open = false;
+  let word = null; // issue shown next to its word, or null for the full list
+  let inCard = false;
+  let note = '';
+  let spot; // where the window and the mistakes are
+  let drag;
+  let lines;
+  let pointerTimer;
+  let wordTimer;
+  const paused = new Map(); // app -> time
   let failures = 0;
   let last; // app and time of the last text field that was read
   let error = '';
   let nextId = 1;
   const dismissed = new Set();
   const replacements = new Map(); // command id -> new text
+  const presses = new Map(); // command id -> resolve
+
+  /* ---------- positions ---------- */
+
+  const allDisplays = () => {
+    const b = screen.getAllDisplays().map((d) => d.bounds);
+    const x = Math.min(...b.map((d) => d.x));
+    const y = Math.min(...b.map((d) => d.y));
+    return { x, y, width: Math.max(...b.map((d) => d.x + d.width)) - x, height: Math.max(...b.map((d) => d.y + d.height)) - y };
+  };
+
+  // The monitor reports X11 pixels, or units of the Wayland desktop.
+  function toDip([x, y, w, h]) {
+    const all = allDisplays();
+    const s = screen.getPrimaryDisplay().scaleFactor;
+    const kx = spot?.screen ? all.width / spot.screen[0] : 1 / s;
+    const ky = spot?.screen ? all.height / spot.screen[1] : 1 / s;
+    const o = spot?.screen ? all : { x: 0, y: 0 };
+    return { x: Math.round(o.x + x * kx), y: Math.round(o.y + y * ky), width: Math.round(w * kx), height: Math.round(h * ky) };
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(v, Math.max(min, max)));
+
+  function inside(rect, size) {
+    const { workArea: a } = screen.getDisplayNearestPoint({ x: rect.x, y: rect.y });
+    return { x: clamp(rect.x, a.x, a.x + a.width - size.width), y: clamp(rect.y, a.y, a.y + a.height - size.height), ...size };
+  }
+
+  // The badge lives in the lower right corner of the app's window, or of the
+  // screen when the window position is not known. Users can drag it.
+  function badgeArea() {
+    if (spot?.window) return toDip(spot.window);
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  }
+
+  function badgeSpot() {
+    const a = badgeArea();
+    const p = getSettings().badge?.[state.app] ?? { x: 0.97, y: 0.94 };
+    return inside({ x: Math.round(a.x + p.x * (a.width - SMALL.width)), y: Math.round(a.y + p.y * (a.height - SMALL.height)) }, SMALL);
+  }
 
   function place() {
-    const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const size = open ? LARGE : SMALL;
-    win.setBounds({ x: a.x + a.width - size.width - 20, y: a.y + a.height - size.height - 20, ...size });
+    if (!win || !state || drag) return;
+    let to = badgeSpot();
+    if (open) {
+      const at = word === null ? null : spot?.rects.find((q) => q[0] === word);
+      if (at) {
+        const w = toDip(at.slice(1));
+        const { workArea: a } = screen.getDisplayNearestPoint(w);
+        const below = w.y + w.height + 6;
+        to = inside({ x: w.x, y: below + WORD.height > a.y + a.height ? w.y - WORD.height - 6 : below }, WORD);
+      } else {
+        // Grow from the corner of the badge that is nearest to the screen edge.
+        to = inside({ x: to.x + SMALL.width - LARGE.width, y: to.y + SMALL.height - LARGE.height }, LARGE);
+      }
+    }
+    const now = win.getBounds();
+    if (['x', 'y', 'width', 'height'].some((k) => now[k] !== to[k])) win.setBounds(to);
+  }
+
+  /* ---------- underlines on X11 ---------- */
+
+  // This window has the shape of the underlines, so nothing else is covered
+  // and it needs no transparency. On GNOME the extension draws them instead.
+  function drawLines() {
+    const rects = spot && !spot.screen && state ? spot.rects.map((q) => toDip(q.slice(1))) : [];
+    clearInterval(pointerTimer);
+    if (!rects.length) { lines?.hide(); return; }
+    if (!lines) {
+      lines = new BrowserWindow({
+        ...allDisplays(), show: false, frame: false, resizable: false, hasShadow: false, focusable: false,
+        skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#e01b24', title: 'GrammaLinux underlines',
+      });
+      lines.setIgnoreMouseEvents(true);
+      lines.on('closed', () => { lines = null; });
+    }
+    lines.setBounds(allDisplays());
+    const o = lines.getBounds();
+    lines.setShape(rects.map((q) => ({ x: q.x - o.x, y: q.y + q.height - 1 - o.y, width: Math.max(q.width, 4), height: 2 })));
+    lines.showInactive();
+    pointerTimer = setInterval(() => {
+      const p = screen.getCursorScreenPoint();
+      const i = rects.findIndex((q) => p.x >= q.x - 2 && p.x <= q.x + q.width + 2 && p.y >= q.y && p.y <= q.y + q.height + 4);
+      onHover(i < 0 ? -1 : spot.rects[i][0]);
+    }, 150);
+  }
+
+  /* ---------- card next to a word ---------- */
+
+  let hovered = -1;
+  function onHover(index) {
+    if (index === hovered) return;
+    hovered = index;
+    clearTimeout(wordTimer);
+    if (index >= 0) {
+      if (open && word === null) return; // the full list is open
+      wordTimer = setTimeout(() => {
+        if (!state?.issues[index]) return;
+        word = index;
+        open = true;
+        place();
+        push();
+      }, 250);
+    } else leaveWord();
+  }
+
+  function leaveWord() {
+    clearTimeout(wordTimer);
+    if (word === null) return;
+    wordTimer = setTimeout(() => { if (!inCard && hovered < 0) closeCard(); }, 700);
+  }
+
+  function closeCard() {
+    word = null;
+    open = false;
+    note = '';
+    place();
+    push();
   }
 
   function ensureWindow() {
@@ -45,19 +169,28 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     win.loadFile(path.join(ROOT, 'live', 'live.html'));
   }
 
-  function push(note) {
+  function push() {
     if (!win || !state) return;
     win.webContents.send('state', {
-      open, app: state.app, note: typeof note === 'string' ? note : '',
-      issues: state.issues.map(({ word, message, kind, fixes, before, after }) => ({ word, message, kind, fixes, before, after })),
+      open, word, app: state.app, note,
+      issues: state.issues.map(({ word: w, message, kind, fixes, before, after }) => ({ word: w, message, kind, fixes, before, after })),
     });
   }
 
   function hide() {
     state = null;
+    spot = null;
     open = false;
+    word = null;
+    hovered = -1;
+    note = '';
+    clearTimeout(wordTimer);
+    drawLines();
     win?.hide();
   }
+
+  const command = (msg) => proc?.stdin.write(`${JSON.stringify(msg)}\n`);
+  const watch = () => command({ type: 'watch', gen: state.gen, items: state.issues.map((i) => [i.segment, i.start, i.end]) });
 
   // Harper is English only. Return null for text in another language: another
   // script, or mostly unknown words. English with many typos must still pass.
@@ -72,7 +205,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   }
 
   async function check(msg) {
-    if ((getSettings().liveBlocked ?? []).includes(msg.app)) { hide(); return; }
+    if ((getSettings().liveBlocked ?? []).includes(msg.app) || paused.get(msg.app) > Date.now()) { hide(); return; }
     const issues = [];
     let checked = 0;
     let skipped = 0;
@@ -94,18 +227,40 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     // Never show a tick for text that was only partly checked.
     if (!checked || (skipped && !issues.length)) { hide(); return; }
     state = { gen: msg.gen, app: msg.app, issues };
-    if (!issues.length) open = false;
+    note = '';
+    // The word under an open card may have changed.
+    if (!issues.length || word !== null) { open = false; word = null; hovered = -1; }
     ensureWindow();
-    place();
     push();
-    win.showInactive();
+    watch(); // the answer places and shows the badge
   }
 
-  // Use the clipboard only when the app did not accept a direct edit.
-  async function offerPaste(result, text) {
-    if (text) await clipboard.writeText(text);
-    if (result === 'selected') push(text ? 'Word selected. Press Ctrl+V to replace it.' : 'Text selected. Press Delete to remove it.');
-    else push(text ? 'This app does not allow changes. The fix is copied, paste it yourself.' : 'This app does not allow changes. Remove the text yourself.');
+  // The app did not accept a direct edit, but the word is selected now. Paste
+  // the fix over it if the desktop allows that, or let the user press the keys.
+  async function finish(result, text, wayland) {
+    if (result === 'selected') {
+      // On Wayland the GNOME extension sets and restores the clipboard itself,
+      // because a copy made here reaches other apps too late.
+      const before = text && !wayland ? await clipboard.readText().catch(() => '') : '';
+      if (text && !wayland) await clipboard.writeText(text);
+      const id = nextId++;
+      const pressed = await new Promise((resolve) => {
+        presses.set(id, resolve);
+        setTimeout(resolve, 3000, 'failed');
+        command({ type: 'press', id, key: text ? 'paste' : 'delete', text });
+      });
+      presses.delete(id);
+      if (pressed === 'done') {
+        if (before) await clipboard.writeText(before);
+        return;
+      }
+      if (text) await clipboard.writeText(text);
+      note = text ? 'Word selected. Press Ctrl+V to replace it.' : 'Text selected. Press Delete to remove it.';
+    } else {
+      if (text) await clipboard.writeText(text);
+      note = text ? 'This app does not allow changes. The fix is copied, paste it yourself.' : 'This app does not allow changes. Remove the text yourself.';
+    }
+    if (state) { open = true; place(); push(); }
   }
 
   function onMessage(line) {
@@ -123,10 +278,18 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
       last = { app: msg.app, at: Date.now() };
       pending = msg; check(msg).catch((e) => console.error('Live check failed:', e));
     }
+    if (msg.type === 'pressed') presses.get(msg.id)?.(msg.result);
+    if (msg.type === 'hover' && msg.gen === state?.gen) onHover(msg.index);
+    if (msg.type === 'place' && msg.gen === state?.gen) {
+      spot = msg;
+      drawLines();
+      place();
+      if (win && !win.isVisible()) win.showInactive();
+    }
     if (msg.type === 'fixed') {
       const text = replacements.get(msg.id);
       replacements.delete(msg.id);
-      if (msg.result === 'selected' || msg.result === 'failed') offerPaste(msg.result, text).catch(console.error);
+      if (msg.result === 'selected' || msg.result === 'failed') finish(msg.result, text, msg.wayland).catch(console.error);
     }
   }
 
@@ -160,7 +323,28 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   const on = (name, fn) => ipcMain.on(name, (e, arg) => {
     if (win && e.sender === win.webContents && state) fn(arg);
   });
-  on('live-toggle', () => { open = !open && state.issues.length > 0; place(); push(); });
+  on('live-toggle', () => {
+    if (open) { closeCard(); return; }
+    word = null;
+    open = state.issues.length > 0;
+    place();
+    push();
+  });
+  on('live-hold', (held) => { inCard = !!held; if (!inCard && hovered < 0) leaveWord(); else clearTimeout(wordTimer); });
+  on('live-drag', ({ phase, x, y }) => {
+    if (open || ![x, y].every(Number.isFinite)) return;
+    if (phase === 'start') drag = { x, y, from: win.getBounds() };
+    if (!drag) return;
+    const to = inside({ x: Math.round(drag.from.x + x - drag.x), y: Math.round(drag.from.y + y - drag.y) }, SMALL);
+    if (phase === 'move') win.setBounds(to);
+    if (phase === 'end') {
+      const a = badgeArea();
+      drag = null;
+      const at = { x: (to.x - a.x) / Math.max(1, a.width - SMALL.width), y: (to.y - a.y) / Math.max(1, a.height - SMALL.height) };
+      saveSettings({ badge: { ...getSettings().badge, [state.app]: at } });
+    }
+  });
+  on('live-pause', () => { paused.set(state.app, Date.now() + HOUR); hide(); });
   on('live-fix', ({ issue, fix }) => {
     const i = state.issues[issue];
     const f = i?.fixes[fix];
@@ -168,16 +352,15 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     const text = f.kind === 1 ? '' : f.kind === 2 ? i.word + f.text : f.text;
     const id = nextId++;
     replacements.set(id, text);
-    proc.stdin.write(JSON.stringify({ id, gen: state.gen, segment: i.segment, start: i.start, end: i.end, text }) + '\n');
+    command({ type: 'fix', id, gen: state.gen, segment: i.segment, start: i.start, end: i.end, text });
   });
   on('live-ignore', (n) => {
     const i = state.issues[n];
     if (!i) return;
     dismissed.add(i.word + i.message);
     state.issues.splice(n, 1);
-    if (!state.issues.length) open = false;
-    place();
-    push();
+    if (!state.issues.length || word !== null) closeCard(); else push();
+    watch();
   });
   on('live-add-word', async (n) => {
     const word = state.issues[n]?.word;
@@ -191,6 +374,6 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   });
   app.on('will-quit', () => { const c = proc; proc = null; c?.kill(); });
 
-  const status = () => ({ running: !!proc, last, error: error.trim() });
+  const status = () => ({ running: !!proc, last, error: error.trim(), underlines: !!spot?.underlines });
   return { start, stop, status };
 }

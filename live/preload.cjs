@@ -6,5 +6,8 @@ contextBridge.exposeInMainWorld('live', {
   fix: (issue, fix) => ipcRenderer.send('live-fix', { issue, fix }),
   ignore: (issue) => ipcRenderer.send('live-ignore', issue),
   addWord: (issue) => ipcRenderer.send('live-add-word', issue),
+  hold: (held) => ipcRenderer.send('live-hold', held),
+  drag: (phase, x, y) => ipcRenderer.send('live-drag', { phase, x, y }),
+  pause: () => ipcRenderer.send('live-pause'),
   block: () => ipcRenderer.send('live-block'),
 });
