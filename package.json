@@ -5,6 +5,9 @@
   "description": "Unofficial Linux client for the Grammarly web editor, with an offline quick check",
   "homepage": "https://github.com/anatolii-losovskyi/grammalinux",
   "author": "anatolii-losovskyi <anatolii-losovskyi@users.noreply.github.com>",
+  "contributors": [
+    "Claude (https://claude.com)"
+  ],
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -81,8 +84,5 @@
     "type": "git",
     "url": "git+https://github.com/anatolii-losovskyi/grammalinux.git"
   },
-  "bugs": "https://github.com/anatolii-losovskyi/grammalinux/issues",
-  "contributors": [
-    "Claude (https://claude.com)"
-  ]
+  "bugs": "https://github.com/anatolii-losovskyi/grammalinux/issues"
 }
