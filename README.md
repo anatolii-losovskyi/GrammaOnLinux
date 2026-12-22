@@ -133,6 +133,8 @@ Other distributions:
 
 ## How it was made
 
+**Co-authored by [Anatolii](https://github.com/anatolii-losovskyi) and Claude (Anthropic).**
+
 The idea, direction and real-world testing are by [Anatolii](https://github.com/anatolii-losovskyi). The code was written with Claude, Anthropic's AI assistant: Claude Opus wrote the app, and Claude Fable tested it independently and found several bugs that were then fixed. The offline grammar engine is [Harper](https://github.com/Automattic/harper) by Elijah Potter and Automattic. Neither Anthropic nor Automattic is behind this project.
 
 ## License

@@ -81,5 +81,8 @@
     "type": "git",
     "url": "git+https://github.com/anatolii-losovskyi/grammalinux.git"
   },
-  "bugs": "https://github.com/anatolii-losovskyi/grammalinux/issues"
+  "bugs": "https://github.com/anatolii-losovskyi/grammalinux/issues",
+  "contributors": [
+    "Claude (https://claude.com)"
+  ]
 }

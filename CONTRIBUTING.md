@@ -17,3 +17,5 @@ Bug reports, fixes and tests on other desktops are welcome.
 Please keep the project private by default: typed text must stay on the user's computer, and must not be logged. Do not add Grammarly's code, logo or private APIs.
 
 To publish a version, update `package.json` and `CHANGELOG.md`, run the **Release** workflow under Actions, then check and publish the draft.
+
+This project is written together with Claude. If AI helped with your commit, please say so with a `Co-authored-by` line.
