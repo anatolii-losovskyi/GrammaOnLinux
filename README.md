@@ -39,7 +39,7 @@ If there is no release yet, build it from source as described below.
 ## Live suggestions
 
 - Mistakes are underlined in the app you are writing in. Point at a word to see the fix, and click it to apply it.
-- The badge shows how many mistakes were found. Click it for the full list, or drag it anywhere. Its place is remembered for each app.
+- The badge at the corner of the text field shows how many mistakes were found. Click it for the full list, or drag it anywhere. Its place is remembered for each app, until you choose **Reset badge position**.
 - **Pause 1 hour** and **Turn off** in the list work for the current app.
 
 **GNOME on Wayland** (the default on Ubuntu) needs a small GNOME Shell extension for the underlines and for applying fixes with one click. GrammaOnLinux offers to install it on first start, and it begins to work after you log out and in. Without it you still get the badge.
@@ -50,13 +50,13 @@ If there is no release yet, build it from source as described below.
 | Any desktop on X11 | Yes | Yes | Yes |
 | Other Wayland desktops, such as KDE Plasma | Yes, in the screen corner | No | In apps that allow direct edits. Others need Ctrl+V |
 
-## Turning on live suggestions in Chrome and Electron apps
+## Chrome and Electron apps
 
-Chrome, Claude, Slack, Discord, VS Code and similar apps hide their text from accessibility tools by default. In the GrammaOnLinux menu choose **Turn on in Chrome and Electron apps…**, then quit those apps completely and open them again from the app menu.
+Chrome, Claude, Slack, Discord, VS Code and similar apps hide their text until an accessibility tool asks for it. GrammaOnLinux asks when you switch to their window, so there is nothing to set up. Other accessibility tools can then read text in those apps too, and the apps may use a little more memory. Apps that you turned off are not asked.
 
-This adds `--force-renderer-accessibility` to per-user copies of their launchers in `~/.local/share/applications`. Apps that generate their own launcher, such as Claude, get a small wrapper in `~/.local/bin` instead. System files are not changed. With the option on, other accessibility tools can read text in those apps too, and the apps may use a little more memory.
+Apps that were already open when GrammaOnLinux first turned accessibility on have to be restarted once. You get a notification with their names.
 
-**Undo changes to those apps** removes everything that was added. If an app stops opening after an update, undo and turn it on again.
+If an app still shows nothing, choose **Force in Chrome and Electron apps…** in the GrammaOnLinux menu. This adds `--force-renderer-accessibility` to per-user copies of their launchers in `~/.local/share/applications`. Apps that generate their own launcher, such as Claude, get a small wrapper in `~/.local/bin` instead. System files are not changed. **Undo changes to those apps** removes everything that was added. If an app stops opening after an update, undo and add it again.
 
 ## No suggestions?
 
@@ -64,7 +64,6 @@ Choose **Why are there no suggestions?** in the GrammaOnLinux menu. It shows whe
 
 - The app was not restarted completely. Many apps keep running in the tray after you close the window.
 - The text is not in English.
-- The app was opened by another program, or by autostart, instead of the app menu.
 
 ## If the hotkey does nothing
 
@@ -78,7 +77,7 @@ For the AppImage, use its full path followed by `--check`.
 
 Live suggestions read the text field you are typing in through AT-SPI, the Linux accessibility interface. The text is checked on your computer with [Harper](https://github.com/Automattic/harper) and is not saved or sent anywhere. Password fields and terminal apps are skipped, but a terminal inside another app, such as VS Code, may be read. When an app does not accept direct edits, the fix is pasted through the clipboard, and your copied text is put back afterwards. Copied images are not put back. While it runs, GrammaOnLinux asks the desktop to turn accessibility on for your session. You can turn live suggestions off completely, or for one app.
 
-The optional GNOME extension tells GrammaOnLinux the position and process number of the active window, draws the underlines, and can press only Ctrl+V and Delete. Other programs running as your user could ask it for the same things.
+The optional GNOME extension tells GrammaOnLinux the position and process number of the active window, draws the underlines, and can press only Ctrl+V and Delete. It answers only GrammaOnLinux. That stops other programs from using it by accident or with little effort, but a malicious program that already runs as your user could still imitate GrammaOnLinux.
 
 ## Limits
 
@@ -89,9 +88,10 @@ The optional GNOME extension tells GrammaOnLinux the position and process number
 - Ready-made packages are for 64-bit Intel and AMD computers only.
 - An app that was already open when GrammaOnLinux first started may need a restart before suggestions work in it.
 - Apps that draw their own text, such as Google Docs, may not work.
+- Links to other sites open in your browser. A company sign-in that moves between several sites may not work in the Grammarly window.
 - Google may refuse "Sign in with Google" inside embedded apps. If so, set a password with "Forgot password" on Grammarly's page and sign in with your email.
 
-**Status: early version (0.6.0).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
+**Status: early version (0.7.0).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
 
 ## Good to know
 

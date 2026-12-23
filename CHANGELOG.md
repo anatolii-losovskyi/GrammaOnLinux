@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- Chrome and Electron apps show suggestions without changed launchers. The old launcher change is still there for apps that need it.
+- Underlines move with the words while you type, and disappear at once from a word that you change.
+- Long texts are underlined where you are writing. Before, only the first 60 mistakes were.
+- The badge is smaller and sits at the text field instead of the corner of the window. If you dragged it before, choose "Reset badge position" to see the new place.
+- A notification and "Why are there no suggestions?" name the apps that need a restart.
+- Links to other sites open in your browser, not in the Grammarly window.
+- The GNOME extension answers only GrammaOnLinux. Log out and log in again to update it.
+- Fixes in texts longer than 20,000 characters no longer report a false error.
+- End-to-end tests, and the packages are built and started in CI.
+
 ## 0.6.0
 
 - Renamed from GrammaLinux to GrammaOnLinux. The new package replaces the old one, and settings, sign-in, start at login and the GNOME extension are moved automatically. Quit GrammaLinux before you upgrade.

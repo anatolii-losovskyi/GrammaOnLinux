@@ -122,7 +122,7 @@ export function restoreApps({ userDir = USER_DIR, homeDir = home } = {}) {
   return ours.length;
 }
 
-// Chrome and Electron apps that are running now, and whether they have the flag.
+// Chrome and Electron apps that are running now.
 export function runningApps() {
   const info = (pid) => {
     try {
@@ -140,7 +140,15 @@ export function runningApps() {
     if (!p?.args.includes('--type=renderer')) continue;
     while (p && p.args.includes('--type=')) { id = p.parent; p = info(id); }
     if (!p || id === '1' || id === String(process.pid) || found.has(id)) continue;
-    found.set(id, { name: path.basename(p.args.split(' ')[0]), on: p.args.includes(FLAG) });
+    found.set(id, { pid: Number(id), name: path.basename(p.args.split(' ')[0]), sandboxed: fs.existsSync(`/proc/${id}/root/.flatpak-info`) });
   }
   return [...found.values()];
+}
+
+// Those that accessibility tools cannot see, so they need a restart. The list
+// holds [name, process id]. Flatpak apps hide their process id, so go by name.
+export function hiddenApps(running, visible) {
+  const pids = new Set(visible.map(([, pid]) => pid));
+  const names = visible.map(([name]) => name.toLowerCase()).filter(Boolean);
+  return running.filter((a) => !pids.has(a.pid) && !(a.sandboxed && names.some((n) => n.includes(a.name.toLowerCase()) || a.name.toLowerCase().includes(n))));
 }

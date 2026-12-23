@@ -1,7 +1,7 @@
 {
   "name": "grammaonlinux",
   "productName": "GrammaOnLinux",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Unofficial Linux client for the Grammarly web editor, with an offline quick check",
   "homepage": "https://github.com/anatolii-losovskyi/grammaonlinux",
   "author": "anatolii-losovskyi <anatolii-losovskyi@users.noreply.github.com>",
@@ -16,7 +16,8 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --linux deb AppImage",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "test:e2e": "test/e2e/run.sh"
   },
   "dependencies": {
     "harper.js": "3.2.0"
@@ -31,6 +32,7 @@
     "files": [
       "main.js",
       "preload.cjs",
+      "navigation.js",
       "live/**",
       "ui/**",
       "assets/**",

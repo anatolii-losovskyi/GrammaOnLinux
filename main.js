@@ -1,27 +1,22 @@
 // GrammaOnLinux: unofficial Linux desktop client for the Grammarly web editor,
 // plus a hotkey window that checks selected text offline with Harper.
 import {
-  app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut,
+  app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, globalShortcut,
   ipcMain, nativeImage, session, shell,
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LocalLinter, Dialect } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
+import { LOGIN_HOSTS, hostIn, mayNavigate, parse } from './navigation.js';
 import { createLive } from './live/live.js';
 import * as gnome from './live/gnome.js';
-import { FLAG, enableApps, findApps, restoreApps, runningApps } from './live/launchers.js';
+import { FLAG, enableApps, findApps, hiddenApps, restoreApps, runningApps } from './live/launchers.js';
 
 const HOME = 'https://app.grammarly.com/';
 const HOTKEY = 'Control+Alt+G';
 const DIR = import.meta.dirname;
 const ICON = path.join(DIR, 'assets', 'icon.png');
-
-// Sign-in popups that must stay in the app so they share its session.
-const LOGIN_HOSTS = [
-  'grammarly.com', 'accounts.google.com', 'appleid.apple.com',
-  'facebook.com', 'login.microsoftonline.com',
-];
 
 let mainWin, checkWin, tray, linter, live;
 let liveStatus = 'off';
@@ -57,16 +52,6 @@ function migrateOldName() {
 
 /* ---------- helpers ---------- */
 
-function parse(url) {
-  try { return new URL(url); } catch { return null; }
-}
-
-function hostIn(url, hosts) {
-  const u = parse(url);
-  return !!u && u.protocol === 'https:' &&
-    hosts.some((h) => u.hostname === h || u.hostname.endsWith('.' + h));
-}
-
 function openOutside(url) {
   if (['https:', 'http:', 'mailto:'].includes(parse(url)?.protocol)) shell.openExternal(url);
 }
@@ -100,7 +85,9 @@ function guardRemote(win) {
   wc.on('did-navigate', title);
 
   wc.on('will-navigate', (e) => {
-    if (parse(e.url)?.protocol !== 'https:') e.preventDefault();
+    if (mayNavigate(wc.getURL(), e.url)) return;
+    e.preventDefault();
+    openOutside(e.url);
   });
 
   wc.setWindowOpenHandler(({ url }) => {
@@ -260,13 +247,26 @@ function setAutostart(on) {
     `[Desktop Entry]\nType=Application\nName=GrammaOnLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
 }
 
-function restartHint() {
-  const names = [...new Set(runningApps().filter((a) => !a.on).map((a) => a.name))];
-  return names.length ? `Running now without suggestions: ${names.join(', ')}.\nQuit them completely, also from the tray, and open them again from the app menu.` : '';
+// Apps that were open before accessibility was turned on stay invisible.
+async function appsToRestart() {
+  const visible = await live.visibleApps();
+  return visible ? [...new Set(hiddenApps(runningApps(), visible).map((a) => a.name))] : [];
+}
+
+// Tell the user once, when GrammaOnLinux has just turned accessibility on.
+let notice;
+function onLiveReady({ wasOn }) {
+  if (wasOn || notice) return;
+  setTimeout(async () => {
+    const names = await appsToRestart();
+    if (!names.length || !Notification.isSupported()) return;
+    notice = new Notification({ title: 'Restart these apps to get suggestions', body: `${names.join(', ')}\nQuit them completely, also from the tray, and open them again.`, icon: ICON });
+    notice.on('click', showStatus);
+    notice.show();
+  }, 3000);
 }
 
 async function setupApps() {
-  saveSettings({ askedApps: true });
   const { apps, own } = findApps();
   const skipped = own.length
     ? `\n\nCannot be changed automatically: ${own.join(', ')}. Add ${FLAG} to the command in their launcher.` : '';
@@ -276,8 +276,8 @@ async function setupApps() {
   }
   const { response } = await dialog.showMessageBox({
     type: 'question', buttons: ['Not now', 'Turn on'], defaultId: 1, cancelId: 0,
-    message: 'Turn on live suggestions in these apps?',
-    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nThey hide their text by default. GrammaOnLinux adds an accessibility option to how they start, for your user only. `
+    message: 'Force live suggestions in these apps?',
+    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nMost apps do not need this. Use it only for an app that shows no suggestions after a restart. GrammaOnLinux adds an accessibility option to how they start, for your user only. `
       + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the GrammaOnLinux menu.' + skipped,
   });
   if (response !== 1) return;
@@ -287,7 +287,7 @@ async function setupApps() {
     await dialog.showMessageBox({ type: 'error', message: 'Could not change the launchers.', detail: err.message });
     return;
   }
-  await dialog.showMessageBox({ message: 'Suggestions are turned on.', detail: restartHint() || 'Open the apps from the app menu.' });
+  await dialog.showMessageBox({ message: 'Suggestions are turned on.', detail: 'Quit these apps completely, also from the tray, and open them again from the app menu.' });
 }
 
 async function setupUnderlines() {
@@ -297,7 +297,7 @@ async function setupUnderlines() {
     message: 'Underline mistakes inside other apps?',
     detail: 'On Wayland only GNOME itself knows where windows are, so this needs a small GNOME Shell extension that comes with GrammaOnLinux. '
       + 'It reads the position of the active window, draws the underlines, and can press only Ctrl+V and Delete to apply a fix that you choose. '
-      + 'Other programs running as your user could ask it for the same things.\n\nIt starts after you log out and log in again.',
+      + 'It answers only GrammaOnLinux, but a malicious program that already runs as your user could imitate it.\n\nIt starts after you log out and log in again.',
   });
   if (response !== 1) return;
   try {
@@ -321,17 +321,20 @@ async function removeUnderlines() {
 
 async function showStatus() {
   const s = live.status();
-  const apps = runningApps();
+  const visible = await live.visibleApps();
+  const running = runningApps();
+  const hidden = visible ? hiddenApps(running, visible) : [];
   const lines = [
     s.running ? '✓ Live suggestions are running.' : `✗ Live suggestions are not running.${s.error ? `\n${s.error}` : ''}`,
     s.last ? `✓ Last text field read: ${s.last.app || 'unknown app'}, ${Math.round((Date.now() - s.last.at) / 1000)} s ago.`
       : '✗ No text field has been read yet.',
     ...(gnome.isGnomeWayland() ? [gnome.isInstalled() ? '✓ GNOME extension for underlines is installed. It starts after you log in again.' : '✗ GNOME extension for underlines is not installed.'] : []),
-    ...apps.map((a) => (a.on ? `✓ ${a.name}: turned on.` : `✗ ${a.name}: running without suggestions.`)),
+    ...(visible ? running.map((a) => (hidden.includes(a) ? `✗ ${a.name}: needs a restart.` : `✓ ${a.name}: ready.`)) : []),
   ];
-  const hint = restartHint();
-  const detail = `${lines.join('\n')}\n\n${hint ? `${hint}\nIf that does not help, choose “Turn on” below.\n\n` : ''}Suggestions are for English text only.\nGrammaOnLinux ${app.getVersion()}, ${process.env.XDG_SESSION_TYPE ?? 'unknown'} session.`;
-  const { response } = await dialog.showMessageBox({ message: 'Live suggestions status', detail, buttons: ['Close', 'Copy', 'Turn on in apps…'], defaultId: 0, cancelId: 0 });
+  const names = [...new Set(hidden.map((a) => a.name))];
+  const hint = names.length ? `Quit completely, also from the tray, and open again: ${names.join(', ')}.` : '';
+  const detail = `${lines.join('\n')}\n\n${hint ? `${hint}\n\n` : ''}If an app that is ready still shows nothing, choose “Force in apps…” below.\nSuggestions are for English text only.\nGrammaOnLinux ${app.getVersion()}, ${process.env.XDG_SESSION_TYPE ?? 'unknown'} session.`;
+  const { response } = await dialog.showMessageBox({ message: 'Live suggestions status', detail, buttons: ['Close', 'Copy', 'Force in apps…'], defaultId: 0, cancelId: 0 });
   if (response === 1) await clipboard.writeText(detail);
   if (response === 2) await setupApps();
 }
@@ -342,7 +345,6 @@ async function undoApps() {
 }
 
 async function askOnce() {
-  if (!loadSettings().askedApps && findApps().apps.length) await setupApps();
   if (!loadSettings().askedUnderlines && gnome.isGnomeWayland() && !gnome.isInstalled()) await setupUnderlines();
 }
 
@@ -363,12 +365,12 @@ function appItems() {
     { label: `Check selected text (${HOTKEY.replace('Control', 'Ctrl')})`, click: showCheck },
     { type: 'separator' },
     { label: liveStatus === 'failed' ? 'Live suggestions (not available, see README)' : 'Live suggestions', type: 'checkbox', checked: loadSettings().live !== false, click: (i) => setLive(i.checked) },
-    { label: 'Turn on in Chrome and Electron apps…', click: setupApps },
+    { label: 'Force in Chrome and Electron apps…', click: setupApps },
     { label: 'Undo changes to those apps', click: undoApps },
     { label: 'Why are there no suggestions?', click: showStatus },
     ...(!gnome.isGnomeWayland() ? [] : gnome.isInstalled() ? [{ label: 'Remove underlines from GNOME', click: removeUnderlines }] : [{ label: 'Underline mistakes in GNOME…', click: setupUnderlines }]),
     { label: 'Reset badge position', click: () => saveSettings({ badge: {} }) },
-    { label: 'Clear list of turned-off apps', click: () => saveSettings({ liveBlocked: [] }) },
+    { label: 'Clear list of turned-off apps', click: () => { saveSettings({ liveBlocked: [] }); live.sendBlocked(); } },
     { type: 'separator' },
     {
       label: 'Offline check: English variant',
@@ -443,6 +445,7 @@ if (viaXWayland) {
       lint: lintText,
       isEnglish: async (text) => (await getLinter()).isLikelyEnglish(text),
       addWord, getSettings: loadSettings, saveSettings,
+      onReady: onLiveReady,
       onStatus: (status) => { liveStatus = status; setupMenus(); },
     });
     if (loadSettings().live !== false) live.start();

@@ -17,3 +17,20 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: python3 -m py_compile live/monitor.py
+      - name: End-to-end tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox xdotool dbus at-spi2-core python3-gi gir1.2-atspi-2.0
+          npm run test:e2e
+      - run: npm run dist
+      - name: Test the installed package
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          GRAMMAONLINUX_APP=/usr/bin/grammaonlinux test/e2e/run.sh test/e2e/app.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          retention-days: 14

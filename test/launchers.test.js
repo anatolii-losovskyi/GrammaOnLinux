@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { FLAG, addFlag, enableApps, findApps, restoreApps } from '../live/launchers.js';
+import { FLAG, addFlag, enableApps, findApps, hiddenApps, restoreApps } from '../live/launchers.js';
 
 function sandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grammaonlinux-'));
@@ -62,4 +62,10 @@ test('restores launchers changed under the old app names', () => {
   for (const n of ['Grama', 'Gramma', 'GrammaOn']) put(`home/.local/share/applications/${n}.desktop`, `[Desktop Entry]\nX-${n}Linux-Added=true\nExec=x\n`);
   put('home/.local/share/applications/other.desktop', '[Desktop Entry]\nExec=x\n');
   assert.equal(restoreApps(options), 3);
+});
+
+test('names only the apps that accessibility tools cannot see', () => {
+  const running = [{ pid: 10, name: 'slack' }, { pid: 20, name: 'claude-desktop' }, { pid: 30, name: 'discord', sandboxed: true }];
+  assert.deepEqual(hiddenApps(running, [['Slack', 10], ['Discord', 99]]).map((a) => a.name), ['claude-desktop']);
+  assert.equal(hiddenApps(running, []).length, 3);
 });

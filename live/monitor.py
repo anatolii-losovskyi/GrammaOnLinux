@@ -19,6 +19,7 @@ OBJ = "\ufffc"  # stands for an embedded child, such as a link
 DELAY_MS = 450
 MAX_CHARS = 20000
 MAX_NODES = 300
+MAX_LINES = 60     # underlines shown at once
 SKIP_ROLES = {Atspi.Role.PASSWORD_TEXT, Atspi.Role.TERMINAL}
 OWN_PID = os.getppid()
 
@@ -27,6 +28,7 @@ segments = []      # [(accessible, text)] from the last scan
 generation = 0
 timer = 0
 ignored = set()    # objects known not to be editable
+blocked = set()    # names of apps that the user turned off
 
 
 def send(**msg):
@@ -84,8 +86,51 @@ def clear():
     if current is not None:
         current, segments = None, []
         generation += 1
-        overlay.watch([])
+        overlay.stop()
         send(type="clear")
+
+
+def wake(window):
+    """Ask a window for its attributes.
+
+    Chrome and Electron apps publish the text of their pages only after an
+    accessibility tool has asked for something like this.
+    """
+    app = window.get_application()
+    if window.get_process_id() != OWN_PID and (app is None or app.get_name() not in blocked):
+        window.get_attributes()
+
+
+def children(obj):
+    for i in range(obj.get_child_count()):
+        try:
+            child = obj.get_child_at_index(i)
+        except GLib.Error:  # an app that hangs or has just quit
+            continue
+        if child:
+            yield child
+
+
+def wake_active():
+    """The window in use was opened before this script started."""
+    for app in children(Atspi.get_desktop(0)):
+        try:
+            for window in children(app):
+                if has(window, Atspi.StateType.ACTIVE):
+                    wake(window)
+        except GLib.Error:
+            pass
+
+
+def list_apps():
+    """Name and process of every app that accessibility tools can see."""
+    found = []
+    for app in children(Atspi.get_desktop(0)):
+        try:
+            found.append([app.get_name() or "", app.get_process_id()])
+        except GLib.Error:
+            pass
+    return found
 
 
 def scan():
@@ -143,7 +188,10 @@ def on_event(event):
                     ignored.add(k)
                 return
             current = root
+            overlay.changed(src)
             schedule()
+        elif event.type.startswith(("window:activate", "window:create")):
+            wake(src)
         elif event.type.startswith("window:deactivate"):
             clear()
     except GLib.Error:
@@ -155,15 +203,19 @@ def units_to_chars(text, units):
     return len(text.encode("utf-16-le")[: units * 2].decode("utf-16-le", "ignore"))
 
 
+def full_text(obj):
+    return Atspi.Text.get_text(obj, 0, Atspi.Text.get_character_count(obj))
+
+
 def fix(cmd):
     """Replace a word directly, or select it so that the user can paste."""
-    if cmd["gen"] != generation or not 0 <= cmd["segment"] < len(segments):
+    item = overlay.find(cmd["index"]) if cmd["gen"] == overlay.gen else None
+    if item is None:
         return "stale"
-    obj, text = segments[cmd["segment"]]
-    start = units_to_chars(text, cmd["start"])
-    end = units_to_chars(text, cmd["end"])
-    old, new = text[start:end], cmd["text"]
-    if Atspi.Text.get_text(obj, start, end) != old:
+    obj, start, end = item.part.obj, item.start, item.end
+    old, new = item.part.text[start:end], cmd["text"]
+    text = full_text(obj)
+    if text[start:end] != old:
         schedule()
         return "stale"
     caret = Atspi.Text.get_caret_offset(obj)
@@ -200,7 +252,7 @@ pasting = {}
 def wait_for(obj, want, tries=8):
     """Some apps apply an edit a moment after they accept it."""
     for _ in range(tries):
-        if Atspi.Text.get_text(obj, 0, Atspi.Text.get_character_count(obj)) == want:
+        if full_text(obj) == want:
             return True
         time.sleep(0.04)
     return False
@@ -229,6 +281,42 @@ def press(key, text):
     return "done"
 
 
+class Part:
+    """A piece of text that has mistakes in it."""
+
+    def __init__(self, obj, text):
+        self.obj, self.text = obj, text
+
+
+class Item:
+    """A mistake. The index is its number in the list of the app."""
+
+    def __init__(self, index, part, start, end):
+        self.index, self.part, self.start, self.end = index, part, start, end
+
+
+def moved(old, new, spans):
+    """Where words are after an edit. None for a word that the edit touched."""
+    limit = min(len(old), len(new))
+    head = len(os.path.commonprefix([old, new]))
+    tail = min(len(os.path.commonprefix([old[::-1], new[::-1]])), limit - head)
+    shift = len(new) - len(old)
+
+    def joined(text, start, end):
+        return text[max(0, start - 1):start].isalnum(), text[end:end + 1].isalnum()
+
+    out = []
+    for start, end in spans:
+        if end <= head:
+            to = (start, end)
+        elif start >= len(old) - tail:
+            to = (start + shift, end + shift)
+        else:
+            to = None
+        out.append(to if to and joined(new, *to) == joined(old, start, end) else None)
+    return out
+
+
 class Overlay:
     """Finds out where the mistakes are on the screen.
 
@@ -240,9 +328,14 @@ class Overlay:
 
     def __init__(self):
         self.bus = None
-        self.items = []
+        self.items = []     # sorted by position
+        self.parts = {}     # key of the object -> Part
+        self.dirty = set()  # keys of parts that were edited
+        self.gen = 0        # the scan that the items belong to
         self.sent = None
         self.timer = 0
+        self.edit_timer = 0
+        self.fast_until = 0
         self.wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
 
     def connect(self):
@@ -251,7 +344,7 @@ class Overlay:
 
     def on_hover(self, _bus, _sender, _path, _iface, _name, params):
         index, x, y = params.unpack()
-        send(type="hover", gen=generation, index=index, x=x, y=y)
+        send(type="hover", gen=self.gen, index=index, x=x, y=y)
 
     def shell(self, method, *args):
         if self.bus is None:
@@ -264,38 +357,124 @@ class Overlay:
         except GLib.Error:
             return None
 
+    def stop(self):
+        self.items, self.parts, self.sent = [], {}, None
+        self.dirty.clear()
+        for timer in (self.timer, self.edit_timer):
+            if timer:
+                GLib.source_remove(timer)
+        self.timer = self.edit_timer = 0
+        if self.wayland:
+            self.shell("Show", "[]")
+
     def watch(self, items):
-        self.items = items
-        self.sent = None
+        """Start to follow the mistakes found in the last scan."""
+        self.sent, self.gen = None, generation
+        self.items, self.parts = [], {}
+        parts = [Part(obj, text) for obj, text in segments]
+        for index, (segment, start, end) in enumerate(items):
+            if 0 <= segment < len(parts):
+                part = parts[segment]
+                self.items.append((segment, Item(index, part, units_to_chars(part.text, start), units_to_chars(part.text, end))))
+                self.parts[key(part.obj)] = part
+        # Chromium does not know where words are until it has been asked once.
+        self.fast_until = time.monotonic() + 0.5
+        self.items = [i for _, i in sorted(self.items, key=lambda q: (q[0], q[1].start))]
+        self.run()
+
+    def run(self):
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
-        if current is None:
-            if self.wayland:
-                self.shell("Show", "[]")
+        if self.tick():
+            # Follow a scrolling or moving window more closely.
+            self.timer = GLib.timeout_add(100 if time.monotonic() < self.fast_until else 350, self.again)
+
+    def again(self):
+        self.timer = 0
+        self.run()
+        return False
+
+    def find(self, index):
+        return next((i for i in self.items if i.index == index), None)
+
+    def changed(self, obj):
+        """The user is typing. Move the underlines along until the next scan."""
+        if not self.items:
             return
-        self.tick()
-        self.timer = GLib.timeout_add(350, self.tick)
+        try:
+            for _ in range(4):
+                if obj is None or key(obj) in self.parts:
+                    break
+                obj = obj.get_parent()
+        except GLib.Error:
+            obj = None
+        known = obj is not None and key(obj) in self.parts
+        self.dirty.update([key(obj)] if known else self.parts)
+        if not self.edit_timer:
+            self.edit_timer = GLib.timeout_add(30, self.follow)
+
+    def follow(self):
+        self.edit_timer = 0
+        for k in self.dirty & set(self.parts):
+            part = self.parts[k]
+            mine = [i for i in self.items if i.part is part]
+            try:
+                new = full_text(part.obj)
+            except GLib.Error:  # the paragraph is gone
+                new = ""
+            if new == part.text:
+                continue
+            for item, to in zip(mine, moved(part.text, new, [(i.start, i.end) for i in mine])):
+                if to is None:
+                    self.items.remove(item)
+                else:
+                    item.start, item.end = to
+            part.text = new
+        self.dirty.clear()
+        self.run()
+        return False
 
     def tick(self):
         if current is None:
-            self.timer = 0
             return False
+        began = time.monotonic()
         try:
             if not has(current, Atspi.StateType.FOCUSED):
                 raise GLib.Error("focus moved")
             state = self.measure()
         except GLib.Error:
-            self.timer = 0
             clear()
             return False
-        if self.wayland and state["screen"]:
+        if self.wayland:
             # Sent every time, because the desktop drops them on focus changes.
             self.shell("Show", json.dumps(state["rects"]))
         if state != self.sent:
+            now = time.monotonic()
+            if self.sent and now - began < 0.05:
+                self.fast_until = now + 1
             self.sent = state
-            send(type="place", gen=generation, **state)
+            send(type="place", gen=self.gen, **state)
         return True
+
+    def in_view(self, coord, clip):
+        """Yield the mistakes to underline: all, or the visible ones in a long text."""
+        if len(self.items) <= MAX_LINES or not clip:
+            yield from self.items[:MAX_LINES]
+            return
+        low, high = 0, len(self.items)
+        while low < high:
+            middle = (low + high) // 2
+            place = height_of(self.items[middle], coord)
+            if place and place[1] < clip[1]:
+                low = middle + 1
+            else:
+                high = middle
+        for item in self.items[low:low + MAX_LINES]:
+            place = height_of(item, coord)
+            if place and place[0] > clip[3]:
+                return
+            yield item
 
     def measure(self):
         """Return rectangles in screen units, with the size of the screen."""
@@ -305,7 +484,7 @@ class Overlay:
             if parent is None or parent.get_role() == Atspi.Role.APPLICATION:
                 break
             frame = parent
-        nothing = {"rects": [], "window": None, "screen": None, "underlines": False}
+        nothing = {"rects": [], "window": None, "field": None, "screen": None, "underlines": False}
         if self.wayland:
             info = json.loads(self.shell("GetWindow") or "null")
             if not info or info["pid"] != current.get_process_id():
@@ -338,20 +517,25 @@ class Overlay:
                 area = (e.x, e.y, e.x + e.width, e.y + e.height)
                 clip = area if clip is None else (max(clip[0], area[0]), max(clip[1], area[1]), min(clip[2], area[2]), min(clip[3], area[3]))
             box = box.get_parent()
+
+        def to_screen(x, y, w, h):
+            return [round(v) for v in (dx + x * scale, dy + y * scale, w * scale, h * scale)]
+
+        # LibreOffice focuses one paragraph, which is not a field of its own.
+        field = None
+        if clip and window and clip[2] > clip[0] and clip[3] > clip[1] and current.get_role() != Atspi.Role.PARAGRAPH:
+            field = to_screen(clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1])
         rects = []
-        for index, (segment, start, end) in enumerate(self.items[:60]):
-            if not 0 <= segment < len(segments):
-                continue
-            obj, text = segments[segment]
+        for item in self.in_view(coord, clip):
             try:
-                boxes = word_boxes(obj, units_to_chars(text, start), units_to_chars(text, end), coord)
+                boxes = word_boxes(item.part.obj, item.start, item.end, coord)
             except GLib.Error:  # this app cannot tell where its text is
                 boxes = []
             for x, y, w, h in boxes:
                 if clip and (x + w / 2 < clip[0] or x + w / 2 > clip[2] or y + h / 2 < clip[1] or y + h > clip[3] + 4):
                     continue
-                rects.append([index, *(round(v) for v in (dx + x * scale, dy + y * scale, w * scale, h * scale))])
-        return {"rects": rects, "window": window, "screen": screen, "underlines": bool(rects) or not self.items}
+                rects.append([item.index, *to_screen(x, y, w, h)])
+        return {"rects": rects, "window": window, "field": field, "screen": screen, "underlines": bool(rects) or not self.items}
 
     def press(self, key, text):
         if self.wayland:
@@ -375,6 +559,22 @@ def x11_press(key):
     x11.XSync(display, 0)
     x11.XCloseDisplay(display)
     return True
+
+
+def height_of(item, coord):
+    """Top and bottom of a word, also when it is scrolled out of view."""
+    obj = item.part.obj
+    try:
+        target = Atspi.Component.get_extents(obj, coord)
+        for system in (Atspi.CoordType.SCREEN, Atspi.CoordType.WINDOW):
+            home = Atspi.Component.get_extents(obj, system)
+            e = Atspi.Text.get_character_extents(obj, item.start, system)
+            if e.height > 0 and home.x - 4 <= e.x <= home.x + home.width + 4:
+                top = e.y + target.y - home.y
+                return top, top + e.height
+    except GLib.Error:
+        pass
+    return None
 
 
 def word_boxes(obj, start, end, coord):
@@ -431,6 +631,17 @@ def on_stdin(channel, condition):
             if cmd["gen"] == generation:
                 overlay.watch(cmd["items"])
             return True
+        if cmd["type"] == "unwatch":
+            overlay.stop()
+            return True
+        if cmd["type"] == "blocked":
+            blocked.clear()
+            blocked.update(cmd["apps"])
+            wake_active()
+            return True
+        if cmd["type"] == "apps":
+            send(type="apps", id=cmd["id"], apps=list_apps())
+            return True
         try:
             result = fix(cmd) if cmd["type"] == "fix" else press(cmd["key"], cmd.get("text", ""))
         except GLib.Error:
@@ -442,26 +653,36 @@ def on_stdin(channel, condition):
 
 
 def enable_accessibility():
-    """Ask apps to publish their text. Most toolkits look at this flag."""
+    """Ask apps to publish their text. Most toolkits look at this flag.
+
+    Returns whether it was on already. If not, apps that are open now may have
+    to be restarted.
+    """
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    args = GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled"))
+    before = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Get",
+                           args, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
     bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Set",
                   GLib.Variant("(ssv)", ("org.a11y.Status", "IsEnabled", GLib.Variant("b", True))),
                   None, Gio.DBusCallFlags.NONE, 3000, None)
+    return before
 
 
 def main():
+    was_on = True
     try:
-        enable_accessibility()
+        was_on = enable_accessibility()
     except GLib.Error as err:
         print(f"Could not enable accessibility: {err.message}", file=sys.stderr)
     Atspi.init()
     overlay.connect()
     Atspi.set_timeout(800, 3000)
     listener = Atspi.EventListener.new(on_event)
-    for name in ("object:text-changed", "object:state-changed:focused", "window:deactivate"):
+    for name in ("object:text-changed", "object:state-changed:focused",
+                 "window:activate", "window:create", "window:deactivate"):
         listener.register(name)
     GLib.io_add_watch(sys.stdin, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, on_stdin)
-    send(type="ready")
+    send(type="ready", was_on=was_on)
     Atspi.event_main()
 
 

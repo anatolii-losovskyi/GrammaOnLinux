@@ -1,6 +1,6 @@
 body { background: transparent; overflow: hidden; }
 [hidden] { display: none !important; }
-#badge { margin: auto; width: 48px; height: 48px; padding: 0; border-radius: 14px; border: 2px solid #fff; background: #e95420; color: #fff; font-size: 18px; font-weight: 700; }
+#badge { margin: auto; width: 34px; height: 34px; padding: 0; border-radius: 10px; border: 2px solid #fff; background: #e95420; color: #fff; font-size: 14px; font-weight: 700; }
 #badge.ok { background: #0e8420; }
 #card { height: 100vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--line); }

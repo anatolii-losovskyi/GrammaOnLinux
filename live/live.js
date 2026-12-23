@@ -7,7 +7,7 @@ import readline from 'node:readline';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'live', 'monitor.py').replace('app.asar', 'app.asar.unpacked');
-const SMALL = { width: 64, height: 64 };
+const SMALL = { width: 44, height: 44 };
 const LARGE = { width: 360, height: 420 };
 const WORD = { width: 360, height: 160 };
 const HOUR = 60 * 60 * 1000;
@@ -16,7 +16,7 @@ const LETTERS = /\p{L}/gu;
 const LATIN = /\p{Script=Latin}/gu;
 const count = (text, re) => (text.match(re) ?? []).length;
 
-export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings, onStatus }) {
+export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings, onStatus, onReady }) {
   let proc, win, state, pending;
   let open = false;
   let word = null; // issue shown next to its word, or null for the full list
@@ -35,6 +35,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   const dismissed = new Set();
   const replacements = new Map(); // command id -> new text
   const presses = new Map(); // command id -> resolve
+  const lists = new Map(); // command id -> resolve
 
   /* ---------- positions ---------- */
 
@@ -62,16 +63,28 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     return { x: clamp(rect.x, a.x, a.x + a.width - size.width), y: clamp(rect.y, a.y, a.y + a.height - size.height), ...size };
   }
 
-  // The badge lives in the lower right corner of the app's window, or of the
-  // screen when the window position is not known. Users can drag it.
+  // A dragged badge keeps its place in the app's window, or on the screen when
+  // the window position is not known.
   function badgeArea() {
     if (spot?.window) return toDip(spot.window);
     return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   }
 
+  // In the lower right corner of a large text field. A small one has no room for
+  // it, so there it goes to the right of the field, or above it.
+  function besideField(f, a) {
+    const right = f.x + f.width;
+    const bottom = f.y + f.height;
+    if (f.height >= 100 && f.width >= 200) return { x: right - SMALL.width - 14, y: bottom - SMALL.height - 4 };
+    if (right + SMALL.width <= a.x + a.width) return { x: right, y: bottom - SMALL.height };
+    return { x: right - SMALL.width, y: f.y - SMALL.height };
+  }
+
   function badgeSpot() {
     const a = badgeArea();
-    const p = getSettings().badge?.[state.app] ?? { x: 0.97, y: 0.94 };
+    const saved = getSettings().badge?.[state.app];
+    if (!saved && spot?.field) return inside(besideField(toDip(spot.field), a), SMALL);
+    const p = saved ?? { x: 0.97, y: 0.94 };
     return inside({ x: Math.round(a.x + p.x * (a.width - SMALL.width)), y: Math.round(a.y + p.y * (a.height - SMALL.height)) }, SMALL);
   }
 
@@ -178,6 +191,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   }
 
   function hide() {
+    if (state) command({ type: 'unwatch' });
     state = null;
     spot = null;
     open = false;
@@ -189,7 +203,9 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     win?.hide();
   }
 
-  const command = (msg) => proc?.stdin.write(`${JSON.stringify(msg)}\n`);
+  const command = (msg) => { if (proc?.stdin.writable) proc.stdin.write(`${JSON.stringify(msg)}\n`); };
+  // The monitor leaves these apps alone.
+  const sendBlocked = () => command({ type: 'blocked', apps: getSettings().liveBlocked ?? [] });
   const watch = () => command({ type: 'watch', gen: state.gen, items: state.issues.map((i) => [i.segment, i.start, i.end]) });
 
   // Harper is English only. Return null for text in another language: another
@@ -211,7 +227,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     let skipped = 0;
     for (const [segment, text] of msg.segments.entries()) {
       if (!count(text, LETTERS)) continue;
-      const found = await lintEnglish(text);
+      const found = (await lintEnglish(text))?.sort((a, b) => a.start - b.start);
       if (!found) { skipped++; continue; }
       checked++;
       for (const i of found) {
@@ -268,16 +284,19 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     try { msg = JSON.parse(line); } catch { return; }
     if (msg.type === 'ready') {
       failures = 0;
+      sendBlocked();
       onStatus('on');
       // Load the checker and the badge now, so the first check is not late.
       ensureWindow();
       lint('Ready.').catch((e) => console.error('Checker failed to load:', e));
+      onReady?.({ wasOn: msg.was_on });
     }
     if (msg.type === 'clear') { pending = null; hide(); }
     if (msg.type === 'text') {
       last = { app: msg.app, at: Date.now() };
       pending = msg; check(msg).catch((e) => console.error('Live check failed:', e));
     }
+    if (msg.type === 'apps') lists.get(msg.id)?.(msg.apps);
     if (msg.type === 'pressed') presses.get(msg.id)?.(msg.result);
     if (msg.type === 'hover' && msg.gen === state?.gen) onHover(msg.index);
     if (msg.type === 'place' && msg.gen === state?.gen) {
@@ -352,7 +371,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     const text = f.kind === 1 ? '' : f.kind === 2 ? i.word + f.text : f.text;
     const id = nextId++;
     replacements.set(id, text);
-    command({ type: 'fix', id, gen: state.gen, segment: i.segment, start: i.start, end: i.end, text });
+    command({ type: 'fix', id, gen: state.gen, index: issue, text });
   });
   on('live-ignore', (n) => {
     const i = state.issues[n];
@@ -370,10 +389,24 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   });
   on('live-block', () => {
     saveSettings({ liveBlocked: [...new Set([...(getSettings().liveBlocked ?? []), state.app])] });
+    sendBlocked();
     hide();
   });
   app.on('will-quit', () => { const c = proc; proc = null; c?.kill(); });
 
   const status = () => ({ running: !!proc, last, error: error.trim(), underlines: !!spot?.underlines });
-  return { start, stop, status };
+
+  // Apps that accessibility tools can see now, as [name, process id], or null.
+  async function visibleApps() {
+    if (!proc) return null;
+    const id = nextId++;
+    const apps = await new Promise((resolve) => {
+      lists.set(id, resolve);
+      setTimeout(resolve, 5000, null);
+      command({ type: 'apps', id });
+    });
+    lists.delete(id);
+    return apps;
+  }
+  return { start, stop, status, sendBlocked, visibleApps };
 }
