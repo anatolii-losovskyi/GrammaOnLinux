@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# Versions before 0.8 made /usr/bin/grammaonlinux a link managed by
+# update-alternatives, which would hide the new program.
+if [ -L /usr/bin/grammaonlinux ]; then
+  update-alternatives --remove-all grammaonlinux 2>/dev/null || true
+  rm -f /usr/bin/grammaonlinux
+fi

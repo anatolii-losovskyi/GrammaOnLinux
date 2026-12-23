@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+Rebuilt from scratch as a small native program for Debian and Ubuntu.
+
+- No Electron in the background any more. The package is about 7 MB instead of 107 MB.
+- On GNOME with Wayland the extension draws the underlines, the badge and the card. It is part of the package, so it can no longer be out of step with the app.
+- The new window shows whether each part works, what to do if not, and has a field to try suggestions in. "Copy report" makes a report without your text.
+- Fixed: apps made with Electron 43 or older showed no underlines. They get a badge at once, and underlines after "Turn on underlines…".
+- Fixed: apps that were opened before GrammaOnLinux stayed without suggestions.
+- "Open Grammarly" uses your own browser, so that signing in works as on the website.
+- Removed: the built-in Grammarly window, the Ctrl+Alt+G shortcut and the AppImage.
+
 ## 0.7.1
 
 - Better first suggestions: "iss" becomes "is" instead of "ISS", "waht" becomes "what", "isue" becomes "issue".

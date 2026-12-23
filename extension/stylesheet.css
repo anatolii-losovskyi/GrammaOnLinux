@@ -1,0 +1,13 @@
+.gol-underline { background-color: #e01b24; }
+.gol-badge { width: 30px; height: 30px; border-radius: 10px; border: 2px solid #ffffff; background-color: #e95420; color: #ffffff; font-size: 13px; font-weight: bold; }
+.gol-badge.gol-ok { background-color: #0e8420; }
+.gol-card { width: 360px; padding: 14px 16px; spacing: 6px; border-radius: 14px; background-color: #2a2a2e; border: 1px solid #4a4a50; color: #f4f4f5; font-size: 14px; }
+.gol-title { font-weight: bold; }
+.gol-issue { padding-top: 8px; spacing: 4px; }
+.gol-message { color: #b8b8c0; font-size: 13px; }
+.gol-note { color: #ffd479; font-size: 13px; }
+.gol-row { spacing: 6px; padding-top: 4px; }
+.gol-fix { padding: 5px 12px; border-radius: 8px; background-color: #3d6df2; color: #ffffff; font-weight: bold; }
+.gol-fix:hover { background-color: #5a84f7; }
+.gol-quiet { padding: 5px 8px; border-radius: 8px; color: #b8b8c0; background-color: transparent; font-weight: normal; }
+.gol-quiet:hover { color: #ffffff; background-color: #3a3a40; }

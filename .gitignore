@@ -1,3 +1,5 @@
-node_modules/
+checker/target/
 dist/
+node_modules/
 __pycache__/
+tests/package*.json

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=GrammaOnLinux
+Comment=Shows writing suggestions in other apps
+Exec=/usr/bin/python3 -I /usr/lib/grammaonlinux/service.py
+Icon=grammaonlinux
+NoDisplay=true

@@ -1,5 +1,5 @@
-# Started by hand: Actions > Release > Run workflow. Builds the installers and
-# creates a draft release for the version in package.json.
+# Started by hand: Actions > Release > Run workflow. Builds the package and
+# creates a draft release for the version in src/settings.py.
 name: Release
 on:
   workflow_dispatch:
@@ -7,21 +7,25 @@ permissions:
   contents: write
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run dist
+      - name: Install what the build and the tests need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi xvfb xauth openbox xdotool dbus imagemagick
+      - run: ./build.sh
+      - run: python3 -m unittest discover tests
+      - name: Test the installed package
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          (cd tests && npm install --no-save electron@43)
+          tests/run-x11.sh
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p "require('./package.json').version")
-          (cd dist && sha256sum *.deb *.AppImage > SHA256SUMS)
-          gh release create "v$version" dist/*.deb dist/*.AppImage dist/SHA256SUMS \
+          version=$(python3 -c "import sys; sys.path.insert(0, 'src'); import settings; print(settings.VERSION)")
+          (cd dist && sha256sum *.deb > SHA256SUMS)
+          gh release create "v$version" dist/*.deb dist/SHA256SUMS \
             --draft --prerelease --target "$GITHUB_SHA" --title "GrammaOnLinux $version" --notes-file CHANGELOG.md

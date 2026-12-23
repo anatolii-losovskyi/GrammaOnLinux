@@ -1,0 +1,8 @@
+{
+  "uuid": "grammaonlinux-shell@anatolii-losovskyi.github.io",
+  "name": "GrammaOnLinux",
+  "description": "Shows the writing suggestions of GrammaOnLinux in other apps. It tells GrammaOnLinux where the active window is, draws underlines, a badge and a card, and can press only Ctrl+V and Delete to apply a fix that you choose.",
+  "url": "https://github.com/anatolii-losovskyi/grammaonlinux",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version-name": "0.8.0"
+}

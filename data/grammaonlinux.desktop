@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=GrammaOnLinux
+Comment=Writing suggestions in the apps you use
+Comment[uk]=Підказки щодо письма в програмах, якими ви користуєтеся
+Exec=grammaonlinux
+Icon=grammaonlinux
+Terminal=false
+Categories=Office;Utility;
+Keywords=grammar;spelling;writing;
+StartupWMClass=grammaonlinux
+Actions=grammarly;
+
+[Desktop Action grammarly]
+Name=Open Grammarly
+Exec=grammaonlinux --grammarly
