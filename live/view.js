@@ -56,7 +56,7 @@ window.live.onState((s) => {
   $('title').textContent = n === 1 ? '1 suggestion' : `${n} suggestions`;
   $('note').textContent = s.note;
   $('note').hidden = !s.note;
-  $('block').textContent = `Turn off in ${s.app || 'this app'}`;
+  $('block').title = `No suggestions in ${s.app || 'this app'}`;
   document.body.classList.toggle('single', s.word !== null);
   $('issues').replaceChildren(...s.issues.map((issue, i) => {
     if (s.word !== null && s.word !== i) return '';
@@ -70,4 +70,10 @@ window.live.onState((s) => {
     li.append(context, el('p', '', issue.message), row);
     return li;
   }));
+  // Ask for a window as high as its content, or scroll the list if it is long.
+  if (s.open) {
+    const rest = [...$('card').children].filter((n) => n !== $('issues')).reduce((sum, n) => sum + n.offsetHeight, 0);
+    const list = [...$('issues').children].reduce((sum, n) => sum + n.offsetHeight, 0);
+    window.live.size(rest + list + 2);
+  }
 });

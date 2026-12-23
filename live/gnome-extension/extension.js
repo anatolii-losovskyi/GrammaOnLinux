@@ -155,11 +155,23 @@ export default class GrammaOnLinuxExtension extends Extension {
       line.set_size(Math.max(w, 4), 2);
       this._layer.add_child(line);
     }
+    this._uncover();
     this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => { this._track(); return GLib.SOURCE_CONTINUE; });
+  }
+
+  // Hide underlines that would lie over GrammaOnLinux's own card.
+  _uncover() {
+    const card = global.get_window_actors().map((a) => a.meta_window)
+      .find((w) => w?.title === 'GrammaOnLinux suggestions' && !w.minimized)?.get_frame_rect();
+    this._layer.get_children().forEach((line, i) => {
+      const [, x, y, w, h] = this._rects[i] ?? [0, 0, 0, 0, 0];
+      line.visible = !card || x + w <= card.x || x >= card.x + card.width || y + h <= card.y || y >= card.y + card.height;
+    });
   }
 
   // The underlines let clicks through, so follow the pointer instead.
   _track() {
+    this._uncover();
     const [px, py] = global.get_pointer();
     const hit = this._rects.find(([, x, y, w, h]) => px >= x - 2 && px <= x + w + 2 && py >= y && py <= y + h + 4);
     const index = hit ? hit[0] : -1;

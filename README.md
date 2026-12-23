@@ -91,7 +91,7 @@ The optional GNOME extension tells GrammaOnLinux the position and process number
 - Links to other sites open in your browser. A company sign-in that moves between several sites may not work in the Grammarly window.
 - Google may refuse "Sign in with Google" inside embedded apps. If so, set a password with "Forgot password" on Grammarly's page and sign in with your email.
 
-**Status: early version (0.7.0).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
+**Status: early version (0.7.1).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
 
 ## Good to know
 
@@ -137,4 +137,4 @@ GrammaOnLinux is by [Anatolii](https://github.com/anatolii-losovskyi), co-author
 
 ## License
 
-[MIT](LICENSE). Harper is licensed under Apache 2.0, and Electron under MIT.
+[MIT](LICENSE). Harper is licensed under Apache 2.0, and Electron under MIT. The word list in `words/` comes from [SCOWL](http://wordlist.aspell.net/), see `words/COPYRIGHT`.

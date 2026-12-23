@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+- Better first suggestions: "iss" becomes "is" instead of "ISS", "waht" becomes "what", "isue" becomes "issue".
+- Names inside a sentence are no longer marked as mistakes.
+- The card is only as high as its content, and its buttons are not cut off.
+- Underlines are no longer drawn over an open card.
+- "Why are there no suggestions?" tells whether the GNOME extension is really running and why there are no underlines. A notification asks you to log in again when that is needed.
+
 ## 0.7.0
 
 - Chrome and Electron apps show suggestions without changed launchers. The old launcher change is still there for apps that need it.

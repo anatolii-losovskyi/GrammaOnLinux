@@ -8,8 +8,8 @@ import readline from 'node:readline';
 const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'live', 'monitor.py').replace('app.asar', 'app.asar.unpacked');
 const SMALL = { width: 44, height: 44 };
-const LARGE = { width: 360, height: 420 };
-const WORD = { width: 360, height: 160 };
+const CARD = { width: 380, height: 160 }; // the page asks for the height it needs
+const MAX_HEIGHT = 420;
 const HOUR = 60 * 60 * 1000;
 
 const LETTERS = /\p{L}/gu;
@@ -21,6 +21,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   let open = false;
   let word = null; // issue shown next to its word, or null for the full list
   let inCard = false;
+  let cardHeight = CARD.height;
   let note = '';
   let spot; // where the window and the mistakes are
   let drag;
@@ -29,6 +30,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   let wordTimer;
   const paused = new Map(); // app -> time
   let failures = 0;
+  let why = ''; // reason for missing underlines in the last field
   let last; // app and time of the last text field that was read
   let error = '';
   let nextId = 1;
@@ -90,6 +92,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
 
   function place() {
     if (!win || !state || drag) return;
+    const card = { width: CARD.width, height: cardHeight };
     let to = badgeSpot();
     if (open) {
       const at = word === null ? null : spot?.rects.find((q) => q[0] === word);
@@ -97,14 +100,15 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
         const w = toDip(at.slice(1));
         const { workArea: a } = screen.getDisplayNearestPoint(w);
         const below = w.y + w.height + 6;
-        to = inside({ x: w.x, y: below + WORD.height > a.y + a.height ? w.y - WORD.height - 6 : below }, WORD);
+        to = inside({ x: w.x, y: below + card.height > a.y + a.height ? w.y - card.height - 6 : below }, card);
       } else {
         // Grow from the corner of the badge that is nearest to the screen edge.
-        to = inside({ x: to.x + SMALL.width - LARGE.width, y: to.y + SMALL.height - LARGE.height }, LARGE);
+        to = inside({ x: to.x + SMALL.width - card.width, y: to.y + SMALL.height - card.height }, card);
       }
     }
     const now = win.getBounds();
     if (['x', 'y', 'width', 'height'].some((k) => now[k] !== to[k])) win.setBounds(to);
+    drawLines();
   }
 
   /* ---------- underlines on X11 ---------- */
@@ -112,7 +116,10 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   // This window has the shape of the underlines, so nothing else is covered
   // and it needs no transparency. On GNOME the extension draws them instead.
   function drawLines() {
-    const rects = spot && !spot.screen && state ? spot.rects.map((q) => toDip(q.slice(1))) : [];
+    const all = spot && !spot.screen && state ? spot.rects.map((q) => ({ index: q[0], ...toDip(q.slice(1)) })) : [];
+    // Nothing is drawn over an open card.
+    const c = open && win ? win.getBounds() : null;
+    const rects = all.filter((q) => !c || q.x + q.width <= c.x || q.x >= c.x + c.width || q.y + q.height <= c.y || q.y >= c.y + c.height);
     clearInterval(pointerTimer);
     if (!rects.length) { lines?.hide(); return; }
     if (!lines) {
@@ -130,7 +137,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     pointerTimer = setInterval(() => {
       const p = screen.getCursorScreenPoint();
       const i = rects.findIndex((q) => p.x >= q.x - 2 && p.x <= q.x + q.width + 2 && p.y >= q.y && p.y <= q.y + q.height + 4);
-      onHover(i < 0 ? -1 : spot.rects[i][0]);
+      onHover(i < 0 ? -1 : rects[i].index);
     }, 150);
   }
 
@@ -296,12 +303,12 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
       last = { app: msg.app, at: Date.now() };
       pending = msg; check(msg).catch((e) => console.error('Live check failed:', e));
     }
-    if (msg.type === 'apps') lists.get(msg.id)?.(msg.apps);
+    if (msg.type === 'apps') lists.get(msg.id)?.({ apps: msg.apps, shell: msg.shell });
     if (msg.type === 'pressed') presses.get(msg.id)?.(msg.result);
     if (msg.type === 'hover' && msg.gen === state?.gen) onHover(msg.index);
     if (msg.type === 'place' && msg.gen === state?.gen) {
       spot = msg;
-      drawLines();
+      why = msg.why;
       place();
       if (win && !win.isVisible()) win.showInactive();
     }
@@ -350,6 +357,11 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     push();
   });
   on('live-hold', (held) => { inCard = !!held; if (!inCard && hovered < 0) leaveWord(); else clearTimeout(wordTimer); });
+  on('live-size', (height) => {
+    if (!open || !Number.isFinite(height)) return;
+    cardHeight = clamp(Math.ceil(height), 80, MAX_HEIGHT);
+    place();
+  });
   on('live-drag', ({ phase, x, y }) => {
     if (open || ![x, y].every(Number.isFinite)) return;
     if (phase === 'start') drag = { x, y, from: win.getBounds() };
@@ -394,19 +406,20 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
   });
   app.on('will-quit', () => { const c = proc; proc = null; c?.kill(); });
 
-  const status = () => ({ running: !!proc, last, error: error.trim(), underlines: !!spot?.underlines });
+  const status = () => ({ running: !!proc, last, why, error: error.trim() });
 
   // Apps that accessibility tools can see now, as [name, process id], or null.
-  async function visibleApps() {
+  // Also tells whether the GNOME extension answers.
+  async function inspect() {
     if (!proc) return null;
     const id = nextId++;
-    const apps = await new Promise((resolve) => {
+    const answer = await new Promise((resolve) => {
       lists.set(id, resolve);
       setTimeout(resolve, 5000, null);
       command({ type: 'apps', id });
     });
     lists.delete(id);
-    return apps;
+    return answer;
   }
-  return { start, stop, status, sendBlocked, visibleApps };
+  return { start, stop, status, sendBlocked, inspect };
 }

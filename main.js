@@ -9,6 +9,7 @@ import path from 'node:path';
 import { LocalLinter, Dialect } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
 import { LOGIN_HOSTS, hostIn, mayNavigate, parse } from './navigation.js';
+import { improve } from './suggest.js';
 import { createLive } from './live/live.js';
 import * as gnome from './live/gnome.js';
 import { FLAG, enableApps, findApps, hiddenApps, restoreApps, runningApps } from './live/launchers.js';
@@ -205,17 +206,20 @@ function handle(name, fn) {
 
 async function lintText(text) {
   const l = await getLinter();
-  const lints = await l.lint(String(text), { language: 'plaintext' });
+  const groups = await l.organizedLints(String(text), { language: 'plaintext' });
   // Offsets are UTF-16 units, the same as in a JavaScript string.
-  return lints.map((x) => {
+  const found = Object.entries(groups).flatMap(([rule, lints]) => lints.map((x) => {
     const { start, end } = x.span();
     return {
-      start, end,
+      rule, start, end,
       message: x.message(),
       kind: x.lint_kind_pretty(),
       fixes: x.suggestions().map((s) => ({ kind: s.kind(), text: s.get_replacement_text() })),
     };
-  });
+  }));
+  // Rules can overlap. Keep one suggestion for each place.
+  return improve(String(text), found).sort((p, q) => p.start - q.start || q.end - p.end)
+    .filter((x, i, all) => !all.slice(0, i).some((y) => y.end > x.start));
 }
 
 async function addWord(word) {
@@ -249,13 +253,14 @@ function setAutostart(on) {
 
 // Apps that were open before accessibility was turned on stay invisible.
 async function appsToRestart() {
-  const visible = await live.visibleApps();
+  const { apps: visible } = await live.inspect() ?? {};
   return visible ? [...new Set(hiddenApps(runningApps(), visible).map((a) => a.name))] : [];
 }
 
 // Tell the user once, when GrammaOnLinux has just turned accessibility on.
 let notice;
 function onLiveReady({ wasOn }) {
+  setTimeout(checkShell, 5000);
   if (wasOn || notice) return;
   setTimeout(async () => {
     const names = await appsToRestart();
@@ -319,16 +324,35 @@ async function removeUnderlines() {
   }
 }
 
+const SHELL_PROBLEM = 'GNOME extension for underlines is installed but does not answer. Log out and log in again. If that does not help, check that extensions are turned on in the Extensions app.';
+
+function underlineStatus(shell, why) {
+  if (!gnome.isInstalled()) return '✗ GNOME extension for underlines is not installed.';
+  if (shell !== 'ok') return `✗ ${SHELL_PROBLEM} (${shell ?? 'no answer'})`;
+  return `✓ GNOME extension for underlines is running.${why ? `\n✗ No underlines in the last text field: ${why}.` : ''}`;
+}
+
+// Without this, a user cannot know why there are no underlines.
+let shellNotice;
+async function checkShell() {
+  if (shellNotice || !gnome.isGnomeWayland() || !gnome.isInstalled() || !Notification.isSupported()) return;
+  const { shell } = await live.inspect() ?? {};
+  if (!shell || shell === 'ok' || shellNotice) return;
+  shellNotice = new Notification({ title: 'Log out and log in again to see underlines', body: 'The GNOME extension of GrammaOnLinux is installed but not running yet.', icon: ICON });
+  shellNotice.on('click', showStatus);
+  shellNotice.show();
+}
+
 async function showStatus() {
   const s = live.status();
-  const visible = await live.visibleApps();
+  const { apps: visible, shell } = await live.inspect() ?? {};
   const running = runningApps();
   const hidden = visible ? hiddenApps(running, visible) : [];
   const lines = [
     s.running ? '✓ Live suggestions are running.' : `✗ Live suggestions are not running.${s.error ? `\n${s.error}` : ''}`,
     s.last ? `✓ Last text field read: ${s.last.app || 'unknown app'}, ${Math.round((Date.now() - s.last.at) / 1000)} s ago.`
       : '✗ No text field has been read yet.',
-    ...(gnome.isGnomeWayland() ? [gnome.isInstalled() ? '✓ GNOME extension for underlines is installed. It starts after you log in again.' : '✗ GNOME extension for underlines is not installed.'] : []),
+    ...(gnome.isGnomeWayland() ? [underlineStatus(shell, s.why)] : []),
     ...(visible ? running.map((a) => (hidden.includes(a) ? `✗ ${a.name}: needs a restart.` : `✓ ${a.name}: ready.`)) : []),
   ];
   const names = [...new Set(hidden.map((a) => a.name))];

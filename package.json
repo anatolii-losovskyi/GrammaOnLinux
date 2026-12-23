@@ -1,7 +1,7 @@
 {
   "name": "grammaonlinux",
   "productName": "GrammaOnLinux",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Unofficial Linux client for the Grammarly web editor, with an offline quick check",
   "homepage": "https://github.com/anatolii-losovskyi/grammaonlinux",
   "author": "anatolii-losovskyi <anatolii-losovskyi@users.noreply.github.com>",
@@ -33,6 +33,8 @@
       "main.js",
       "preload.cjs",
       "navigation.js",
+      "suggest.js",
+      "words/**",
       "live/**",
       "ui/**",
       "assets/**",

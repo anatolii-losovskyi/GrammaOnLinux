@@ -11,6 +11,7 @@ The last command types in a real app on a private X11 screen. It needs `xvfb ope
 
 - `main.js`: windows, menus, settings
 - `navigation.js`: which sites may open in the Grammarly window
+- `suggest.js`: picks the best corrections, with the list of common words in `words/`
 - `ui/`: quick check window
 - `live/monitor.py`: reads and edits the focused text field through AT-SPI
 - `live/live.js`: checks the text and controls the badge

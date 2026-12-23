@@ -336,6 +336,7 @@ class Overlay:
         self.timer = 0
         self.edit_timer = 0
         self.fast_until = 0
+        self.why = ""       # reason for missing underlines
         self.wayland = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
 
     def connect(self):
@@ -366,6 +367,16 @@ class Overlay:
         self.timer = self.edit_timer = 0
         if self.wayland:
             self.shell("Show", "[]")
+
+    def probe(self):
+        """Whether the GNOME extension answers: "ok" or the error."""
+        if not self.wayland:
+            return "ok"
+        try:
+            self.bus.call_sync(self.NAME, self.PATH, self.NAME, "GetWindow", None, None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None)
+            return "ok"
+        except GLib.Error as err:
+            return Gio.DBusError.get_remote_error(err) or err.message
 
     def watch(self, items):
         """Start to follow the mistakes found in the last scan."""
@@ -454,7 +465,7 @@ class Overlay:
             if self.sent and now - began < 0.05:
                 self.fast_until = now + 1
             self.sent = state
-            send(type="place", gen=self.gen, **state)
+            send(type="place", gen=self.gen, why=self.why, **state)
         return True
 
     def in_view(self, coord, clip):
@@ -485,13 +496,19 @@ class Overlay:
                 break
             frame = parent
         nothing = {"rects": [], "window": None, "field": None, "screen": None, "underlines": False}
+        self.why = ""
         if self.wayland:
             info = json.loads(self.shell("GetWindow") or "null")
-            if not info or info["pid"] != current.get_process_id():
+            if not info:
+                self.why = "GNOME did not tell which window is active"
+                return nothing
+            if info["pid"] != current.get_process_id():
+                self.why = f"the active window belongs to process {info['pid']}, the text to {current.get_process_id()}"
                 return nothing
             coord = Atspi.CoordType.WINDOW
             size = Atspi.Component.get_extents(frame, coord)
             if size.width <= 0:
+                self.why = "the app does not tell the size of its window"
                 return nothing
             # Apps count from their frame, or from the shadow around it.
             whole, inner = info["buffer"], info["frame"]
@@ -535,6 +552,8 @@ class Overlay:
                 if clip and (x + w / 2 < clip[0] or x + w / 2 > clip[2] or y + h / 2 < clip[1] or y + h > clip[3] + 4):
                     continue
                 rects.append([item.index, *to_screen(x, y, w, h)])
+        if self.items and not rects:
+            self.why = "the app does not tell where the words are, or they are out of view"
         return {"rects": rects, "window": window, "field": field, "screen": screen, "underlines": bool(rects) or not self.items}
 
     def press(self, key, text):
@@ -640,7 +659,7 @@ def on_stdin(channel, condition):
             wake_active()
             return True
         if cmd["type"] == "apps":
-            send(type="apps", id=cmd["id"], apps=list_apps())
+            send(type="apps", id=cmd["id"], apps=list_apps(), shell=overlay.probe())
             return True
         try:
             result = fix(cmd) if cmd["type"] == "fix" else press(cmd["key"], cmd.get("text", ""))

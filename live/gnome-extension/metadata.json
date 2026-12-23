@@ -4,5 +4,5 @@
   "description": "Lets GrammaOnLinux underline mistakes in other apps and apply a chosen fix. It reports the position of the active window, draws the underlines, and can press only Ctrl+V and Delete.",
   "url": "https://github.com/anatolii-losovskyi/grammaonlinux",
   "shell-version": ["46", "47", "48", "49", "50", "51"],
-  "version-name": "0.7.0"
+  "version-name": "0.7.1"
 }
