@@ -3,7 +3,7 @@
   "productName": "GrammaOnLinux",
   "version": "0.6.0",
   "description": "Unofficial Linux client for the Grammarly web editor, with an offline quick check",
-  "homepage": "https://github.com/anatolii-losovskyi/grammalinux",
+  "homepage": "https://github.com/anatolii-losovskyi/grammaonlinux",
   "author": "anatolii-losovskyi <anatolii-losovskyi@users.noreply.github.com>",
   "contributors": [
     "Claude (https://claude.com)"
@@ -86,7 +86,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/anatolii-losovskyi/grammalinux.git"
+    "url": "git+https://github.com/anatolii-losovskyi/grammaonlinux.git"
   },
-  "bugs": "https://github.com/anatolii-losovskyi/grammalinux/issues"
+  "bugs": "https://github.com/anatolii-losovskyi/grammaonlinux/issues"
 }

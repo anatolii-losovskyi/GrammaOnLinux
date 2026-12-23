@@ -2,7 +2,7 @@
 
 **Unofficial Grammarly for Linux.** A free, open source desktop app that opens the Grammarly web editor in its own window and shows grammar suggestions while you write in other programs.
 
-[![CI](https://github.com/anatolii-losovskyi/grammalinux/actions/workflows/ci.yml/badge.svg)](https://github.com/anatolii-losovskyi/grammalinux/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/anatolii-losovskyi/grammaonlinux/actions/workflows/ci.yml/badge.svg)](https://github.com/anatolii-losovskyi/grammaonlinux/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > GrammaOnLinux is an independent community project. It is not made by, affiliated with or endorsed by Grammarly or its owner, Superhuman Platform Inc. "Grammarly" is their trademark.
 
@@ -28,7 +28,7 @@ It also has a personal dictionary, American, British, Canadian and Australian En
 
 ## Install
 
-**Ubuntu, Debian, Mint:** download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammalinux/releases), then run this in the download folder:
+**Ubuntu, Debian, Mint:** download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammaonlinux/releases), then run this in the download folder:
 
     sudo apt install ./grammaonlinux-*-amd64.deb
 
@@ -104,8 +104,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed and [CONTRIBUTING.md](CONTRIBU
 
 You need Node.js 22 or newer.
 
-    git clone https://github.com/anatolii-losovskyi/grammalinux.git
-    cd grammalinux
+    git clone https://github.com/anatolii-losovskyi/grammaonlinux.git
+    cd grammaonlinux
     npm install
     npm start
 
