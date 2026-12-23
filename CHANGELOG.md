@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Renamed from GrammaLinux to GrammaOnLinux. The new package replaces the old one, and settings, sign-in, start at login and the GNOME extension are moved automatically. Quit GrammaLinux before you upgrade.
+- The command is now `grammaonlinux`. If you set your own shortcut for `grammalinux --check`, change it.
+- On GNOME with Wayland, log out and log in again once to see underlines.
+
 ## 0.5.0
 
 - Mistakes are underlined inside other apps. Point at a word to see a card with fixes.

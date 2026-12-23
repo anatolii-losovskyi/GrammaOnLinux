@@ -54,7 +54,7 @@ function drawIssues() {
     }
     if (/spelling|typo/i.test(issue.kind) && !/\s/.test(word)) {
       const b = el('button', 'quiet', 'Add to dictionary');
-      b.onclick = async () => { await window.grammalinux.addWord(word); check(); };
+      b.onclick = async () => { await window.grammaonlinux.addWord(word); check(); };
       row.append(b);
     }
     li.append(row);
@@ -67,7 +67,7 @@ async function check() {
   const id = ++run;
   const text = box.value;
   try {
-    const found = text.trim() ? await window.grammalinux.lint(text) : [];
+    const found = text.trim() ? await window.grammaonlinux.lint(text) : [];
     if (id !== run) return;
     issues = found.sort((a, b) => a.start - b.start);
     $('status').textContent = !text.trim() ? 'No text yet'
@@ -109,12 +109,12 @@ $('fixall').onclick = () => {
   setText(text);
 };
 $('copy').onclick = async () => {
-  await window.grammalinux.copy(box.value);
+  await window.grammaonlinux.copy(box.value);
   $('copy').textContent = 'Copied';
   setTimeout(() => { $('copy').textContent = 'Copy text'; }, 1200);
 };
-$('paste').onclick = async () => setText(await window.grammalinux.clipboard());
-$('grammarly').onclick = () => window.grammalinux.openGrammarly(box.value);
+$('paste').onclick = async () => setText(await window.grammaonlinux.clipboard());
+$('grammarly').onclick = () => window.grammaonlinux.openGrammarly(box.value);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
 
-window.grammalinux.onText(setText);
+window.grammaonlinux.onText(setText);

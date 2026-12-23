@@ -24,4 +24,4 @@ jobs:
           version=$(node -p "require('./package.json').version")
           (cd dist && sha256sum *.deb *.AppImage > SHA256SUMS)
           gh release create "v$version" dist/*.deb dist/*.AppImage dist/SHA256SUMS \
-            --draft --prerelease --target "$GITHUB_SHA" --title "GrammaLinux $version" --notes-file CHANGELOG.md
+            --draft --prerelease --target "$GITHUB_SHA" --title "GrammaOnLinux $version" --notes-file CHANGELOG.md

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { FLAG, addFlag, enableApps, findApps, restoreApps } from '../live/launchers.js';
 
 function sandbox() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grammalinux-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grammaonlinux-'));
   const put = (file, text, mode) => {
     const full = path.join(root, file);
     fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -55,4 +55,11 @@ test('reports launchers that it cannot change', () => {
   const { put, options } = sandbox();
   put('home/.local/share/applications/cursor.desktop', '[Desktop Entry]\nName=Cursor\nExec=/opt/cursor.AppImage %U\n');
   assert.deepEqual(findApps(options), { apps: [], own: ['Cursor'] });
+});
+
+test('restores launchers changed under the old app names', () => {
+  const { put, options } = sandbox();
+  for (const n of ['Grama', 'Gramma', 'GrammaOn']) put(`home/.local/share/applications/${n}.desktop`, `[Desktop Entry]\nX-${n}Linux-Added=true\nExec=x\n`);
+  put('home/.local/share/applications/other.desktop', '[Desktop Entry]\nExec=x\n');
+  assert.equal(restoreApps(options), 3);
 });

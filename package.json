@@ -1,7 +1,7 @@
 {
-  "name": "grammalinux",
-  "productName": "GrammaLinux",
-  "version": "0.5.0",
+  "name": "grammaonlinux",
+  "productName": "GrammaOnLinux",
+  "version": "0.6.0",
   "description": "Unofficial Linux client for the Grammarly web editor, with an offline quick check",
   "homepage": "https://github.com/anatolii-losovskyi/grammalinux",
   "author": "anatolii-losovskyi <anatolii-losovskyi@users.noreply.github.com>",
@@ -12,7 +12,7 @@
   "private": true,
   "type": "module",
   "main": "main.js",
-  "desktopName": "grammalinux.desktop",
+  "desktopName": "grammaonlinux.desktop",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --linux deb AppImage",
@@ -27,7 +27,7 @@
   },
   "build": {
     "publish": [],
-    "appId": "io.github.grammalinux.linux",
+    "appId": "io.github.grammaonlinux.linux",
     "files": [
       "main.js",
       "preload.cjs",
@@ -44,8 +44,8 @@
     "linux": {
       "category": "Office",
       "icon": "assets/icon.png",
-      "executableName": "grammalinux",
-      "artifactName": "grammalinux-${version}-${arch}.${ext}",
+      "executableName": "grammaonlinux",
+      "artifactName": "grammaonlinux-${version}-${arch}.${ext}",
       "desktop": {
         "entry": {
           "Keywords": "grammar;spelling;writing;"
@@ -74,7 +74,11 @@
       ],
       "fpm": [
         "--conflicts",
+        "grammalinux",
+        "--conflicts",
         "gramalinux",
+        "--replaces",
+        "grammalinux",
         "--replaces",
         "gramalinux"
       ]

@@ -6,8 +6,8 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { getInputSourceManager } from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
-const NAME = 'io.github.grammalinux.Shell';
-const PATH = '/io/github/grammalinux/Shell';
+const NAME = 'io.github.grammaonlinux.Shell';
+const PATH = '/io/github/grammaonlinux/Shell';
 const IFACE = `<node><interface name="${NAME}">
   <method name="GetWindow"><arg type="s" direction="out"/></method>
   <method name="Show"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
@@ -21,7 +21,7 @@ const OTHER_V = /dvorak|bepo|neo|workman/i;
 
 const box = (r) => [r.x, r.y, r.width, r.height];
 
-export default class GrammaLinuxExtension extends Extension {
+export default class GrammaOnLinuxExtension extends Extension {
   enable() {
     this._rects = [];
     this._hovered = -1;
@@ -67,7 +67,7 @@ export default class GrammaLinuxExtension extends Extension {
   ShowAsync([json], invocation) {
     const sender = invocation.get_sender();
     if (sender !== this._sender) {
-      // Remove the underlines if GrammaLinux quits or crashes.
+      // Remove the underlines if GrammaOnLinux quits or crashes.
       if (this._watch) Gio.bus_unwatch_name(this._watch);
       this._sender = sender;
       this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, sender, Gio.BusNameWatcherFlags.NONE, null, () => this._clear());

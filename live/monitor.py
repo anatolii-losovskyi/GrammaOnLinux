@@ -2,7 +2,7 @@
 """Watches the focused text field through AT-SPI, the Linux accessibility API.
 
 Writes one JSON message per line to stdout and reads commands from stdin.
-Text goes only to the GrammaLinux process that started this script. Password
+Text goes only to the GrammaOnLinux process that started this script. Password
 fields and terminals are never read.
 """
 import ctypes
@@ -233,10 +233,10 @@ class Overlay:
     """Finds out where the mistakes are on the screen.
 
     On X11 an app knows its own position. On Wayland only the desktop does, so
-    the GrammaLinux extension for GNOME Shell reports window positions, draws
+    the GrammaOnLinux extension for GNOME Shell reports window positions, draws
     the underlines and sends the keys. Without it there are no underlines.
     """
-    NAME, PATH = "io.github.grammalinux.Shell", "/io/github/grammalinux/Shell"
+    NAME, PATH = "io.github.grammaonlinux.Shell", "/io/github/grammaonlinux/Shell"
 
     def __init__(self):
         self.bus = None

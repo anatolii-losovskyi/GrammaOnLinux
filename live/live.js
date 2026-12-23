@@ -105,7 +105,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     if (!lines) {
       lines = new BrowserWindow({
         ...allDisplays(), show: false, frame: false, resizable: false, hasShadow: false, focusable: false,
-        skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#e01b24', title: 'GrammaLinux underlines',
+        skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#e01b24', title: 'GrammaOnLinux underlines',
       });
       lines.setIgnoreMouseEvents(true);
       lines.on('closed', () => { lines = null; });
@@ -158,7 +158,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
     if (win) return;
     win = new BrowserWindow({
       ...SMALL, show: false, frame: false, transparent: true, resizable: false, hasShadow: false,
-      focusable: false, skipTaskbar: true, alwaysOnTop: true, title: 'GrammaLinux suggestions',
+      focusable: false, skipTaskbar: true, alwaysOnTop: true, title: 'GrammaOnLinux suggestions',
       webPreferences: { preload: path.join(ROOT, 'live', 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
     });
     win.setVisibleOnAllWorkspaces(true);
@@ -295,7 +295,7 @@ export function createLive({ lint, isEnglish, addWord, getSettings, saveSettings
 
   function start() {
     if (proc) return;
-    const python = process.env.GRAMMALINUX_PYTHON || '/usr/bin/python3';
+    const python = process.env.GRAMMAONLINUX_PYTHON || '/usr/bin/python3';
     const child = proc = spawn(python, [SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
     child.stderr.setEncoding('utf8').on('data', (d) => { error = (error + d).slice(-600); process.stderr.write(d); });
     child.stdin.on('error', () => {});

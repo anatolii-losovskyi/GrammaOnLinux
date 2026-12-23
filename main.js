@@ -1,4 +1,4 @@
-// GrammaLinux: unofficial Linux desktop client for the Grammarly web editor,
+// GrammaOnLinux: unofficial Linux desktop client for the Grammarly web editor,
 // plus a hotkey window that checks selected text offline with Harper.
 import {
   app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut,
@@ -37,13 +37,16 @@ const X11_FLAG = '--ozone-platform=x11';
 const viaXWayland = process.env.DISPLAY && !process.argv.includes(X11_FLAG)
   && app.commandLine.getSwitchValue('ozone-platform') === 'wayland';
 
-// The app was called GramaLinux up to 0.2.0. Keep its settings and sign-in.
+// The app was called GrammaLinux up to 0.5.0, and GramaLinux up to 0.2.0.
+// Keep the settings and sign-in from the newest one found.
+const OLD_NAMES = ['GrammaLinux', 'GramaLinux'];
+
 function migrateOldName() {
   const config = app.getPath('appData');
-  const from = path.join(config, 'GramaLinux');
-  const to = path.join(config, 'GrammaLinux');
-  const running = fs.lstatSync(path.join(from, 'SingletonLock'), { throwIfNoEntry: false });
-  if (!fs.existsSync(from) || running || fs.existsSync(path.join(to, 'Partitions'))) return;
+  const to = path.join(config, 'GrammaOnLinux');
+  if (fs.existsSync(path.join(to, 'Partitions'))) return;
+  const from = OLD_NAMES.map((n) => path.join(config, n)).find((d) => fs.existsSync(d));
+  if (!from || fs.lstatSync(path.join(from, 'SingletonLock'), { throwIfNoEntry: false })) return;
   try {
     fs.cpSync(from, to, { recursive: true, force: true });
     fs.rmSync(from, { recursive: true, force: true });
@@ -91,7 +94,7 @@ function guardRemote(win) {
   // Always show which site is loaded, so a sign-in page can be recognised.
   const title = () => {
     const host = parse(wc.getURL())?.hostname;
-    win.setTitle(host ? `${host} – GrammaLinux` : 'GrammaLinux');
+    win.setTitle(host ? `${host} – GrammaOnLinux` : 'GrammaOnLinux');
   };
   win.on('page-title-updated', (e) => { e.preventDefault(); title(); });
   wc.on('did-navigate', title);
@@ -124,7 +127,7 @@ function guardRemote(win) {
 
 function showMain() {
   if (!mainWin) {
-    mainWin = new BrowserWindow({ width: 1240, height: 820, icon: ICON, title: 'GrammaLinux', webPreferences: remotePrefs });
+    mainWin = new BrowserWindow({ width: 1240, height: 820, icon: ICON, title: 'GrammaOnLinux', webPreferences: remotePrefs });
     guardRemote(mainWin);
     mainWin.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
       if (isMainFrame && code !== -3) {
@@ -177,7 +180,7 @@ function showCheck() {
   }
   checkWin = new BrowserWindow({
     width: 860, height: 560, minWidth: 560, minHeight: 360, icon: ICON,
-    title: 'Quick check – GrammaLinux', autoHideMenuBar: true, show: false,
+    title: 'Quick check – GrammaOnLinux', autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(DIR, 'preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false },
   });
   checkWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -246,7 +249,7 @@ function setupIpc() {
 
 /* ---------- tray, menu, autostart ---------- */
 
-const autostartPath = () => path.join(app.getPath('appData'), 'autostart', 'grammalinux.desktop');
+const autostartPath = () => path.join(app.getPath('appData'), 'autostart', 'grammaonlinux.desktop');
 
 function setAutostart(on) {
   if (!on) { fs.rmSync(autostartPath(), { force: true }); return; }
@@ -254,7 +257,7 @@ function setAutostart(on) {
   const args = app.isPackaged ? '' : ` "${DIR}"`;
   fs.mkdirSync(path.dirname(autostartPath()), { recursive: true });
   fs.writeFileSync(autostartPath(),
-    `[Desktop Entry]\nType=Application\nName=GrammaLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
+    `[Desktop Entry]\nType=Application\nName=GrammaOnLinux\nExec="${exe}"${args} --hidden\nTerminal=false\n`);
 }
 
 function restartHint() {
@@ -274,8 +277,8 @@ async function setupApps() {
   const { response } = await dialog.showMessageBox({
     type: 'question', buttons: ['Not now', 'Turn on'], defaultId: 1, cancelId: 0,
     message: 'Turn on live suggestions in these apps?',
-    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nThey hide their text by default. GrammaLinux adds an accessibility option to how they start, for your user only. `
-      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the GrammaLinux menu.' + skipped,
+    detail: `${apps.map((a) => `• ${a.name}`).join('\n')}\n\nThey hide their text by default. GrammaOnLinux adds an accessibility option to how they start, for your user only. `
+      + 'Other accessibility tools can then read text in these apps too, and they may use a little more memory. You can undo this from the GrammaOnLinux menu.' + skipped,
   });
   if (response !== 1) return;
   try {
@@ -292,7 +295,7 @@ async function setupUnderlines() {
   const { response } = await dialog.showMessageBox({
     type: 'question', buttons: ['Not now', 'Install'], defaultId: 1, cancelId: 0,
     message: 'Underline mistakes inside other apps?',
-    detail: 'On Wayland only GNOME itself knows where windows are, so this needs a small GNOME Shell extension that comes with GrammaLinux. '
+    detail: 'On Wayland only GNOME itself knows where windows are, so this needs a small GNOME Shell extension that comes with GrammaOnLinux. '
       + 'It reads the position of the active window, draws the underlines, and can press only Ctrl+V and Delete to apply a fix that you choose. '
       + 'Other programs running as your user could ask it for the same things.\n\nIt starts after you log out and log in again.',
   });
@@ -327,7 +330,7 @@ async function showStatus() {
     ...apps.map((a) => (a.on ? `✓ ${a.name}: turned on.` : `✗ ${a.name}: running without suggestions.`)),
   ];
   const hint = restartHint();
-  const detail = `${lines.join('\n')}\n\n${hint ? `${hint}\nIf that does not help, choose “Turn on” below.\n\n` : ''}Suggestions are for English text only.\nGrammaLinux ${app.getVersion()}, ${process.env.XDG_SESSION_TYPE ?? 'unknown'} session.`;
+  const detail = `${lines.join('\n')}\n\n${hint ? `${hint}\nIf that does not help, choose “Turn on” below.\n\n` : ''}Suggestions are for English text only.\nGrammaOnLinux ${app.getVersion()}, ${process.env.XDG_SESSION_TYPE ?? 'unknown'} session.`;
   const { response } = await dialog.showMessageBox({ message: 'Live suggestions status', detail, buttons: ['Close', 'Copy', 'Turn on in apps…'], defaultId: 0, cancelId: 0 });
   if (response === 1) await clipboard.writeText(detail);
   if (response === 2) await setupApps();
@@ -382,7 +385,7 @@ function appItems() {
 
 function setupMenus() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'GrammaLinux', submenu: appItems() },
+    { label: 'GrammaOnLinux', submenu: appItems() },
     { role: 'editMenu' },
     {
       label: 'View',
@@ -396,7 +399,7 @@ function setupMenus() {
   ]));
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 22, height: 22 }));
-    tray.setToolTip('GrammaLinux');
+    tray.setToolTip('GrammaOnLinux');
     tray.on('click', showMain);
   }
   tray.setContextMenu(Menu.buildFromTemplate(appItems()));
@@ -427,12 +430,14 @@ if (viaXWayland) {
     ses.setPermissionRequestHandler((_wc, perm, cb, d) => cb(allowed.includes(perm) && hostIn(d.requestingUrl, ['grammarly.com'])));
     ses.setPermissionCheckHandler((_wc, perm, origin) => allowed.includes(perm) && hostIn(origin, ['grammarly.com']));
 
-    const oldAutostart = path.join(app.getPath('appData'), 'autostart', 'gramalinux.desktop');
-    if (fs.existsSync(oldAutostart)) { fs.rmSync(oldAutostart); setAutostart(true); }
+    for (const name of OLD_NAMES) {
+      const old = path.join(app.getPath('appData'), 'autostart', `${name.toLowerCase()}.desktop`);
+      if (fs.existsSync(old)) { fs.rmSync(old); setAutostart(true); }
+    }
     setupIpc();
     setupMenus();
     if (!globalShortcut.register(HOTKEY, showCheck)) {
-      console.warn(`Could not register ${HOTKEY}. Bind "grammalinux --check" in your desktop's keyboard settings.`);
+      console.warn(`Could not register ${HOTKEY}. Bind "grammaonlinux --check" in your desktop's keyboard settings.`);
     }
     live = createLive({
       lint: lintText,
@@ -442,7 +447,13 @@ if (viaXWayland) {
     });
     if (loadSettings().live !== false) live.start();
     route(process.argv);
-    try { gnome.refresh(); } catch (err) { console.warn('Could not update the GNOME extension:', err.message); }
+    try {
+      if (gnome.migrate()) {
+        setupMenus();
+        dialog.showMessageBox({ message: 'GrammaLinux is now GrammaOnLinux.', detail: 'Its GNOME extension was updated too. Log out and log in again to see underlines.' });
+      }
+      gnome.refresh();
+    } catch (err) { console.warn('Could not update the GNOME extension:', err.message); }
     // Ask once each, because these need the user's permission.
     if (!process.argv.includes('--hidden') && !process.argv.includes('--check') && loadSettings().live !== false) askOnce();
   });

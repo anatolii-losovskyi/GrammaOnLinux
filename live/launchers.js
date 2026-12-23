@@ -10,8 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const FLAG = '--force-renderer-accessibility';
-const MARK = 'X-GrammaLinux-Added=true';
-const ANY_MARK = /^(?:# )?X-Gramm?aLinux-Added=true$/m; // includes the app's old name
+const MARK = 'X-GrammaOnLinux-Added=true';
+const ANY_MARK = /^(?:# )?X-(?:GrammaOn|Gramma|Grama)Linux-Added=true$/m; // includes the app's old names
 // Exact launcher names, so that unrelated apps never get the flag. Snap adds
 // the snap's name in front, as in "slack_slack.desktop".
 const APPS = new RegExp(`^(?:[a-z0-9-]+_)?(?:${[

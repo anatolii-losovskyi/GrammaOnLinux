@@ -17,7 +17,7 @@ body:
     id: status
     attributes:
       label: Status
-      description: In the GrammaLinux menu choose "Why are there no suggestions?", press Copy, and paste it here. Please do not include private text.
+      description: In the GrammaOnLinux menu choose "Why are there no suggestions?", press Copy, and paste it here. Please do not include private text.
   - type: input
     id: system
     attributes:

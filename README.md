@@ -1,16 +1,16 @@
-# GrammaLinux
+# GrammaOnLinux
 
 **Unofficial Grammarly for Linux.** A free, open source desktop app that opens the Grammarly web editor in its own window and shows grammar suggestions while you write in other programs.
 
 [![CI](https://github.com/anatolii-losovskyi/grammalinux/actions/workflows/ci.yml/badge.svg)](https://github.com/anatolii-losovskyi/grammalinux/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> GrammaLinux is an independent community project. It is not made by, affiliated with or endorsed by Grammarly or its owner, Superhuman Platform Inc. "Grammarly" is their trademark.
+> GrammaOnLinux is an independent community project. It is not made by, affiliated with or endorsed by Grammarly or its owner, Superhuman Platform Inc. "Grammarly" is their trademark.
 
 ![Live suggestions next to a text field in another app](docs/live.png)
 
 ## Why it exists
 
-Grammarly has desktop apps for Windows and macOS, but not for Linux. GrammaLinux gives Linux users two things: a desktop window for their own Grammarly account, and a private, offline check for text in other programs.
+Grammarly has desktop apps for Windows and macOS, but not for Linux. GrammaOnLinux gives Linux users two things: a desktop window for their own Grammarly account, and a private, offline check for text in other programs.
 
 ## What it does
 
@@ -20,7 +20,7 @@ Grammarly has desktop apps for Windows and macOS, but not for Linux. GrammaLinux
 | **Live suggestions**: underlined mistakes, a card with fixes and a movable badge in other apps | Harper, offline | Stays on your computer |
 | **Quick check**: select text and press **Ctrl+Alt+G** | Harper, offline | Stays on your computer |
 
-You sign in on Grammarly's own page. GrammaLinux never reads or stores your password, and it does not use Grammarly's private APIs.
+You sign in on Grammarly's own page. GrammaOnLinux never reads or stores your password, and it does not use Grammarly's private APIs.
 
 It also has a personal dictionary, American, British, Canadian and Australian English, a tray icon and start at login.
 
@@ -30,7 +30,7 @@ It also has a personal dictionary, American, British, Canadian and Australian En
 
 **Ubuntu, Debian, Mint:** download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammalinux/releases), then run this in the download folder:
 
-    sudo apt install ./grammalinux-*-amd64.deb
+    sudo apt install ./grammaonlinux-*-amd64.deb
 
 **Other distributions:** download the `.AppImage`, make it executable and run it. Live suggestions also need the Python GObject bindings, the AT-SPI typelib and `at-spi2-core` from your distribution.
 
@@ -42,7 +42,7 @@ If there is no release yet, build it from source as described below.
 - The badge shows how many mistakes were found. Click it for the full list, or drag it anywhere. Its place is remembered for each app.
 - **Pause 1 hour** and **Turn off** in the list work for the current app.
 
-**GNOME on Wayland** (the default on Ubuntu) needs a small GNOME Shell extension for the underlines and for applying fixes with one click. GrammaLinux offers to install it on first start, and it begins to work after you log out and in. Without it you still get the badge.
+**GNOME on Wayland** (the default on Ubuntu) needs a small GNOME Shell extension for the underlines and for applying fixes with one click. GrammaOnLinux offers to install it on first start, and it begins to work after you log out and in. Without it you still get the badge.
 
 | Desktop | Badge | Underlines | One-click fixes |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ If there is no release yet, build it from source as described below.
 
 ## Turning on live suggestions in Chrome and Electron apps
 
-Chrome, Claude, Slack, Discord, VS Code and similar apps hide their text from accessibility tools by default. In the GrammaLinux menu choose **Turn on in Chrome and Electron apps…**, then quit those apps completely and open them again from the app menu.
+Chrome, Claude, Slack, Discord, VS Code and similar apps hide their text from accessibility tools by default. In the GrammaOnLinux menu choose **Turn on in Chrome and Electron apps…**, then quit those apps completely and open them again from the app menu.
 
 This adds `--force-renderer-accessibility` to per-user copies of their launchers in `~/.local/share/applications`. Apps that generate their own launcher, such as Claude, get a small wrapper in `~/.local/bin` instead. System files are not changed. With the option on, other accessibility tools can read text in those apps too, and the apps may use a little more memory.
 
@@ -60,7 +60,7 @@ This adds `--force-renderer-accessibility` to per-user copies of their launchers
 
 ## No suggestions?
 
-Choose **Why are there no suggestions?** in the GrammaLinux menu. It shows whether live suggestions are running, which text field was read last, and which apps still need a restart. Common causes:
+Choose **Why are there no suggestions?** in the GrammaOnLinux menu. It shows whether live suggestions are running, which text field was read last, and which apps still need a restart. Common causes:
 
 - The app was not restarted completely. Many apps keep running in the tray after you close the window.
 - The text is not in English.
@@ -70,15 +70,15 @@ Choose **Why are there no suggestions?** in the GrammaLinux menu. It shows wheth
 
 This is common on Wayland. Add a custom shortcut in your desktop's keyboard settings with this command:
 
-    grammalinux --check
+    grammaonlinux --check
 
 For the AppImage, use its full path followed by `--check`.
 
 ## Privacy
 
-Live suggestions read the text field you are typing in through AT-SPI, the Linux accessibility interface. The text is checked on your computer with [Harper](https://github.com/Automattic/harper) and is not saved or sent anywhere. Password fields and terminal apps are skipped, but a terminal inside another app, such as VS Code, may be read. When an app does not accept direct edits, the fix is pasted through the clipboard, and your copied text is put back afterwards. Copied images are not put back. While it runs, GrammaLinux asks the desktop to turn accessibility on for your session. You can turn live suggestions off completely, or for one app.
+Live suggestions read the text field you are typing in through AT-SPI, the Linux accessibility interface. The text is checked on your computer with [Harper](https://github.com/Automattic/harper) and is not saved or sent anywhere. Password fields and terminal apps are skipped, but a terminal inside another app, such as VS Code, may be read. When an app does not accept direct edits, the fix is pasted through the clipboard, and your copied text is put back afterwards. Copied images are not put back. While it runs, GrammaOnLinux asks the desktop to turn accessibility on for your session. You can turn live suggestions off completely, or for one app.
 
-The optional GNOME extension tells GrammaLinux the position and process number of the active window, draws the underlines, and can press only Ctrl+V and Delete. Other programs running as your user could ask it for the same things.
+The optional GNOME extension tells GrammaOnLinux the position and process number of the active window, draws the underlines, and can press only Ctrl+V and Delete. Other programs running as your user could ask it for the same things.
 
 ## Limits
 
@@ -87,16 +87,16 @@ The optional GNOME extension tells GrammaLinux the position and process number o
 - Terminals are not supported, so there are no suggestions for Claude Code or other tools inside a terminal. A terminal mixes your text with program output, and secrets could be read by mistake.
 - VS Code's editor shows its text only when its own setting `editor.accessibilitySupport` is `on`.
 - Ready-made packages are for 64-bit Intel and AMD computers only.
-- An app that was already open when GrammaLinux first started may need a restart before suggestions work in it.
+- An app that was already open when GrammaOnLinux first started may need a restart before suggestions work in it.
 - Apps that draw their own text, such as Google Docs, may not work.
 - Google may refuse "Sign in with Google" inside embedded apps. If so, set a password with "Forgot password" on Grammarly's page and sign in with your email.
 
-**Status: early version (0.5.0).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
+**Status: early version (0.6.0).** Tested on GNOME 46 and 50 with Wayland and on X11, with Electron, GTK and LibreOffice apps, in virtual sessions. Fractional scaling, several monitors, KDE and Qt apps need more testing. Reports are welcome in Issues.
 
 ## Good to know
 
 - Closing the window keeps the app running for the hotkey. Quit with Ctrl+Q or from the tray icon.
-- Settings are in `~/.config/GrammaLinux`.
+- Settings are in `~/.config/GrammaOnLinux`.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed and [CONTRIBUTING.md](CONTRIBUTING.md) if you want to help.
 
@@ -119,11 +119,11 @@ This creates a `.deb` and an `.AppImage` (x86_64) in `dist/`.
 
 Ubuntu, Debian, Mint:
 
-    sudo apt install ./dist/grammalinux-*-amd64.deb
+    sudo apt install ./dist/grammaonlinux-*-amd64.deb
 
 Other distributions:
 
-    ./dist/grammalinux-*-x86_64.AppImage
+    ./dist/grammaonlinux-*-x86_64.AppImage
 
 ## Similar projects
 
@@ -133,7 +133,7 @@ Other distributions:
 
 ## How it was made
 
-GrammaLinux is by [Anatolii](https://github.com/anatolii-losovskyi), co-authored with Claude, Anthropic's AI assistant. The idea, direction and real-world testing are Anatolii's. Claude Opus wrote the app, and Claude Fable tested it independently twice and found bugs that were then fixed. The offline grammar engine is [Harper](https://github.com/Automattic/harper) by Elijah Potter and Automattic. Neither Anthropic nor Automattic is behind this project.
+GrammaOnLinux is by [Anatolii](https://github.com/anatolii-losovskyi), co-authored with Claude, Anthropic's AI assistant. The idea, direction and real-world testing are Anatolii's. Claude Opus wrote the app, and Claude Fable tested it independently twice and found bugs that were then fixed. The offline grammar engine is [Harper](https://github.com/Automattic/harper) by Elijah Potter and Automattic. Neither Anthropic nor Automattic is behind this project.
 
 ## License
 
