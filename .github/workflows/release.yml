@@ -19,7 +19,7 @@ jobs:
       - name: Test the installed package
         run: |
           sudo apt-get install -y ./dist/*.deb
-          (cd tests && npm install --no-save electron@43)
+          (cd tests && npm install --no-save electron@43 && node node_modules/electron/install.js)
           tests/run-x11.sh
       - name: Create draft release
         env:

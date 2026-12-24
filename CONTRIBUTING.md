@@ -16,7 +16,7 @@ Bug reports, fixes and tests on other desktops are welcome.
     ./build.sh
     python3 -m unittest discover tests
     sudo apt install ./dist/grammaonlinux_*.deb
-    cd tests && npm install electron@43 && cd ..
+    cd tests && npm install electron@43 && node node_modules/electron/install.js && cd ..
     tests/run-x11.sh
     tests/run-gnome.sh
 
