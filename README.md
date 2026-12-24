@@ -33,7 +33,7 @@ If a Chrome or Electron app, such as Claude, Slack or VS Code, shows the badge b
 | Any desktop on X11: Mint, Xfce, and "on Xorg" sessions of Ubuntu 22.04 and Debian 12 | Underlines, badge and card |
 | Other desktops on Wayland, such as KDE Plasma, and GNOME 44 or older | Badge in the corner of the screen |
 
-Tested in virtual sessions on Ubuntu 22.04 (X11), 24.04 (GNOME 46) and 26.04 (GNOME 50 and X11). Debian, Mint, several monitors and fractional scaling still need testing on real computers. The package is for 64-bit Intel and AMD computers.
+**Status: early version (0.8.0), not yet tried on a real computer.** Tested in virtual sessions on Ubuntu 22.04 (X11), 24.04 (GNOME 46) and 26.04 (GNOME 50 and X11). Debian, Mint, several monitors and fractional scaling still need testing on real computers. The package is for 64-bit Intel and AMD computers.
 
 ## If something does not work
 
