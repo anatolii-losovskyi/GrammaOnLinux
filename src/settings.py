@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "grammaonlinux")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grammaonlinux")
 FILE = os.path.join(CONFIG, "settings.json")
@@ -12,12 +12,23 @@ DEFAULTS = {"on": True, "dialect": "American", "words": [], "blocked": [], "badg
 DIALECTS = ("American", "British", "Canadian", "Australian")
 
 
+def valid(name, value):
+    """Whether a value has the right form. The file can be edited by hand."""
+    if name not in DEFAULTS or type(value) is not type(DEFAULTS[name]):
+        return False
+    if name == "dialect":
+        return value in DIALECTS
+    if name == "badge":
+        return all(isinstance(at, list) and len(at) == 2 and all(type(n) in (int, float) for n in at) for at in value.values())
+    return not isinstance(value, list) or all(isinstance(v, str) for v in value)
+
+
 class Settings:
     def __init__(self):
         self.data = dict(DEFAULTS)
         try:
             with open(FILE, encoding="utf-8") as f:
-                self.data.update({k: v for k, v in json.load(f).items() if type(v) is type(DEFAULTS.get(k))})
+                self.data.update({k: v for k, v in json.load(f).items() if valid(k, v)})
         except (OSError, ValueError, AttributeError):
             pass
 

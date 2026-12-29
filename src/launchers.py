@@ -47,12 +47,16 @@ def command(text):
     return words
 
 
+def folders_of(path):
+    return [f.rstrip("/") for f in path.split(":") if f.rstrip("/")]
+
+
 def find_program(name, path):
     if "/" in name:
         return name if os.access(name, os.X_OK) else None
-    for folder in path.split(":"):
+    for folder in folders_of(path):
         file = os.path.join(folder, name)
-        if folder and os.path.isfile(file) and os.access(file, os.X_OK) and not ANY_MARK.search(read(file, 300)):
+        if os.path.isfile(file) and os.access(file, os.X_OK) and not ANY_MARK.search(read(file, 300)):
             return file
     return None
 
@@ -109,7 +113,7 @@ def wrapper_for(text, path, home):
     real = find_program(words[0], path)
     if not real:
         return None
-    folders = [f for f in path.split(":") if f]
+    folders = folders_of(path)
     before = folders[:folders.index(os.path.dirname(real))]
     folder = next((f for f in before if f.startswith(home + "/")), None)
     if not folder:
@@ -158,25 +162,26 @@ def turn_on(apps):
         os.chmod(app["file"], app["mode"])
 
 
-def ours(user_dir=USER_DIR, home=HOME):
+def ours(user_dir=USER_DIR, home=HOME, path=None):
     """Every file that was added."""
+    path = os.environ.get("PATH", "") if path is None else path
     found = [os.path.join(user_dir, f) for f in names_in(user_dir)]
-    for folder in (os.path.join(home, ".local/bin"), os.path.join(home, "bin")):
+    for folder in {os.path.join(home, ".local/bin"), os.path.join(home, "bin"), *(f for f in folders_of(path) if f.startswith(home + "/"))}:
         if os.path.isdir(folder):
             found += [os.path.join(folder, f) for f in os.listdir(folder)]
     return [f for f in found if os.path.isfile(f) and ANY_MARK.search(read(f, 300))]
 
 
-def undo(user_dir=USER_DIR, home=HOME):
-    files = ours(user_dir, home)
+def undo(user_dir=USER_DIR, home=HOME, path=None):
+    files = ours(user_dir, home, path)
     for file in files:
         os.remove(file)
     return len(files)
 
 
-def refresh(system_dirs=None, user_dir=USER_DIR, home=HOME):
+def refresh(system_dirs=None, user_dir=USER_DIR, home=HOME, path=None):
     """Follow updates of the apps, and drop copies of apps that were removed."""
-    for file in ours(user_dir, home):
+    for file in ours(user_dir, home, path):
         if file.endswith(".desktop"):
             source = next((os.path.join(d, os.path.basename(file)) for d in (SYSTEM_DIRS if system_dirs is None else system_dirs)
                            if os.path.exists(os.path.join(d, os.path.basename(file)))), None)
@@ -187,6 +192,10 @@ def refresh(system_dirs=None, user_dir=USER_DIR, home=HOME):
                 with open(file, "w", encoding="utf-8") as f:
                     f.write(new)
         else:
-            real = re.search(r"^exec (\S+|'[^']+')", read(file, 1000), re.M)
-            if real and not os.path.exists(shlex.split(real.group(1))[0]):
+            line = re.search(r"^exec (.*)$", read(file, 1000), re.M)
+            try:
+                real = shlex.split(line.group(1))[0] if line else None
+            except (ValueError, IndexError):
+                continue
+            if real and not os.path.exists(real):
                 os.remove(file)

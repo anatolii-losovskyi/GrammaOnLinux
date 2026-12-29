@@ -7,7 +7,11 @@ Bug reports, fixes and tests on other desktops are welcome.
 - `checker/`: a small Rust program that checks text with Harper
 - `src/suggest.py`: picks what to show, and puts the best fix first
 - `extension/`: draws suggestions in GNOME Shell. All decisions stay in the service, because GNOME loads a new version of an extension only at login. If the messages between them change, raise `PROTOCOL` in both.
+- `src/shell_view.py`: passes suggestions to the extension
 - `src/x11_view.py`: draws suggestions on X11
+- `src/checker.py`: runs the program in `checker/`
+- `src/system.py`: finds out what this computer needs, and what is missing
+- `src/settings.py`: settings, log and version
 - `src/app.py`: the window
 - `src/launchers.py`: "Turn on underlines…"
 
@@ -30,4 +34,4 @@ Commits made with Claude's help end with this line:
 
     Co-Authored-By: Claude <noreply@anthropic.com>
 
-To publish a version, update `VERSION` in `src/settings.py`, `extension/metadata.json` and `CHANGELOG.md`, run the **Release** workflow under Actions, then check and publish the draft.
+To publish a version, update `VERSION` in `src/settings.py`, `extension/metadata.json`, `checker/Cargo.toml` and `CHANGELOG.md`, run `cargo check` in `checker/` to update `Cargo.lock`, then run the **Release** workflow under Actions, and check and publish the draft.

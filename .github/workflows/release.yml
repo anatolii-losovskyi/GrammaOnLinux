@@ -26,6 +26,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(python3 -c "import sys; sys.path.insert(0, 'src'); import settings; print(settings.VERSION)")
+          # Only the part of the changelog about this version.
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md
           (cd dist && sha256sum *.deb > SHA256SUMS)
           gh release create "v$version" dist/*.deb dist/SHA256SUMS \
-            --draft --prerelease --target "$GITHUB_SHA" --title "GrammaOnLinux $version" --notes-file CHANGELOG.md
+            --draft --prerelease --target "$GITHUB_SHA" --title "GrammaOnLinux $version" --notes-file notes.md

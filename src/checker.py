@@ -45,7 +45,7 @@ class Checker:
         self.error, self.crashes = "", 0
         callback = self.waiting.pop(answer["id"], None)
         if callback:
-            callback(answer)
+            callback(None if answer.get("failed") else answer)
         return False
 
     def ended(self, proc):

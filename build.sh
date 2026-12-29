@@ -11,6 +11,7 @@ if [ -z "$checker" ]; then
   checker=checker/target/release/grammaonlinux-checker
 fi
 root=$(mktemp -d)
+chmod 755 "$root"
 trap 'rm -r "$root"' EXIT
 lib=$root/usr/lib/grammaonlinux
 ext=$root/usr/share/gnome-shell/extensions/grammaonlinux-shell@anatolii-losovskyi.github.io

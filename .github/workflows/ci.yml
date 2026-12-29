@@ -26,3 +26,19 @@ jobs:
           name: package
           path: dist/*.deb
           retention-days: 14
+  # The extension needs GNOME 45 or newer, so it is tested on a newer system.
+  gnome:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: dist
+      - name: Test the installed package in GNOME on Wayland
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-shell xwayland dbus python3-dbusmock libglib2.0-bin ./dist/*.deb
+          (cd tests && npm install --no-save electron@43 && node node_modules/electron/install.js)
+          sudo tests/run-gnome.sh

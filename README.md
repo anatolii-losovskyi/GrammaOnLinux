@@ -19,7 +19,7 @@ The suggestions come from Harper, not from Grammarly. They support English only 
 
 ## Install
 
-Download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammaonlinux/releases), then run this in the download folder:
+Download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammaonlinux/releases), then run this in the download folder. If there is no release yet, [build it yourself](#build-it-yourself).
 
     sudo apt install ./grammaonlinux_*_amd64.deb
 
@@ -31,9 +31,9 @@ If a Chrome or Electron app, such as Claude, Slack or VS Code, shows the badge b
 | --- | --- |
 | GNOME 45 or newer on Wayland: Ubuntu 24.04 and newer, Debian 13 | Underlines, badge and card |
 | Any desktop on X11: Mint, Xfce, and "on Xorg" sessions of Ubuntu 22.04 and Debian 12 | Underlines, badge and card |
-| Other desktops on Wayland, such as KDE Plasma, and GNOME 44 or older | Badge in the corner of the screen |
+| Other desktops on Wayland, such as KDE Plasma, and GNOME 44 or older, such as the default session of Ubuntu 22.04 and Debian 12 | Badge in the corner of the screen |
 
-**Status: early version (0.8.0), not yet tried on a real computer.** Tested in virtual sessions on Ubuntu 22.04 (X11), 24.04 (GNOME 46) and 26.04 (GNOME 50 and X11). Debian, Mint, several monitors and fractional scaling still need testing on real computers. The package is for 64-bit Intel and AMD computers.
+**Status: early version (0.8.1), not yet confirmed on a real computer.** Tested in virtual sessions on Ubuntu 22.04 (X11), 24.04 (GNOME 46) and 26.04 (GNOME 50 and X11). Debian, Mint, several monitors and fractional scaling still need testing on real computers. The package is for 64-bit Intel and AMD computers.
 
 ## If something does not work
 
@@ -48,9 +48,9 @@ Open GrammaOnLinux. The Status page checks every step and says what to do.
 GrammaOnLinux reads the text field that you are writing in through AT-SPI, the accessibility interface of Linux. Password fields and terminals are not read, but a terminal inside another app, such as VS Code, may be.
 
 - When an app does not accept direct edits, the fix is pasted through the clipboard, and your copied text is put back afterwards. Copied images are not put back.
-- The package turns accessibility on for your session, so other accessibility tools can read text in your apps too.
+- The package turns accessibility on for every user of the computer, so other accessibility tools can read text in your apps too.
 - The GNOME extension tells the service where the active window is, and can press only Ctrl+V and Delete. It answers only the installed service. That stops other programs from using it by accident, but a malicious program that already runs as your user could imitate the service.
-- **Turn on underlines…** adds `--force-renderer-accessibility` to copies of launchers in your home folder. **Undo** in Settings removes them.
+- **Turn on underlines…** adds `--force-renderer-accessibility` to copies of launchers in your home folder. For apps that write their own launcher, such as Claude, it adds a small start script to a folder of your `PATH`, which also works in a terminal. **Undo** in Settings removes both.
 
 You can turn suggestions off for an hour, for one app, or completely.
 
@@ -65,7 +65,7 @@ You can turn suggestions off for an hour, for one app, or completely.
 
     sudo apt purge grammaonlinux
 
-Choose **Undo “Turn on underlines…”** in Settings first if you used it. Your settings are in `~/.config/grammaonlinux`.
+Choose **Undo “Turn on underlines…”** in Settings first if you used it. The program stops within 20 seconds. Your settings stay in `~/.config/grammaonlinux`, and a log without your text in `~/.local/state/grammaonlinux`.
 
 ## Build it yourself
 

@@ -249,6 +249,23 @@ def main():
         time.sleep(0.3)
         photo("list")
 
+    @step("a fix works after an emoji, and the caret stays")
+    def _():
+        write("\U0001F600\U0001F600 We will meet tomorow at the office.")
+        until("the underline", screen.lines)
+        time.sleep(1)
+        word = screen.word(target.js("where(18, 25)"))  # the page counts an emoji as two
+        screen.move(word[0] + word[2] / 2, word[1] + word[3] / 2)
+        until("the card", screen.card, 3)
+        time.sleep(0.4)
+        screen.move(*screen.first_fix()[:2])
+        time.sleep(0.2)
+        screen.click()
+        until("the fixed text", lambda: "meet tomorrow at" in target.js("box.textContent"), 5)
+        time.sleep(0.5)
+        caret = target.js("[getSelection().anchorOffset, box.textContent.length]")
+        assert caret[0] == caret[1], caret
+
     @step("correct text gets a tick, other languages nothing")
     def _():
         write("This sentence is correct. ")
@@ -264,9 +281,32 @@ def main():
         def _():
             for call in ("disableExtension", "enableExtension"):  # what GNOME does at the lock screen
                 shell(f"Main.extensionManager.{call}('{UUID}');")
-                time.sleep(1)
+                time.sleep(6)  # the service looks every 5 seconds
             write("We will meet tomorow at the office. ")
             until("the underline", screen.lines, 12)
+
+        @step("a note for the user is shown, also when a card was open")
+        def _():
+            shell(EXT + "e._open = 0; e._setIssues({...e._data, rev: -1, open: true, note: 'A note'}); globalThis._note = e._data.note; e._hide(); e._data = null;")
+            assert shell("return globalThis._note;") == "A note"
+            write("We will meet tomorow at the office. ")
+            until("the underline", screen.lines)
+
+        @step("one click after that is still one fix")
+        def _():
+            shell(EXT + "globalThis._n = 0; const send = e._pressKey; e._pressKey = function (...a) { globalThis._n++; return send.apply(this, a); };")
+            word = screen.word(target.js("where(13, 20)"))
+            screen.move(word[0] + word[2] / 2, word[1] + word[3] / 2)
+            until("the card", screen.card, 3)
+            time.sleep(0.4)
+            screen.move(*screen.first_fix()[:2])
+            time.sleep(0.2)
+            screen.click()
+            until("the fixed text", lambda: "meet tomorrow at" in target.js("box.textContent"), 5)
+            time.sleep(1.5)
+            presses = shell("return globalThis._n;")
+            shell(EXT + "delete e._pressKey;")
+            assert presses <= 1, f"the fix was applied {presses} times"
 
     @step("a password is not read")
     def _():
@@ -280,7 +320,7 @@ def main():
         time.sleep(1.5)
         report = run("grammaonlinux", "--doctor")
         print(report)
-        assert "FAIL" not in report, "see the report"
+        assert report.startswith("GrammaOnLinux ") and "FAIL" not in report, "see the report"
         assert "tomorow" not in report
 
     @step("the window of the app underlines its own field")

@@ -68,7 +68,8 @@ class X11View:
         self.open = None        # None, "list", or the index of a mistake
         self.page = self.ms = self.timer = 0
         self.over = self.drag = None
-        self.drawn = None
+        self.before = None      # what the user had copied, while a fix is pasted
+        self.restore = 0
         self.lines = self.make("GrammaOnLinux underlines", "gol-lines")
         self.lines.realize()
         self.lines.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
@@ -96,7 +97,7 @@ class X11View:
         k = self.scale = self.badge.get_scale_factor()
         place = {"rects": [[i, *(v / k for v in r)] for i, *r in place["rects"]], "badge": [v / k for v in place["badge"]]}
         if data is not self.data:
-            keep = self.data is not None and self.data["rev"] == data["rev"]
+            keep = self.data is not None and (self.data["rev"] == data["rev"] or data.get("keepOpen"))
             if not keep or not data["issues"]:
                 self.open = None
             self.page = 0
@@ -120,13 +121,21 @@ class X11View:
         """Press Shift+Insert or Delete. Both work in every keyboard layout."""
         if kind == "paste":
             clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-            before = clipboard.wait_for_text()
+            if self.restore:  # a second fix right after the first one
+                GLib.source_remove(self.restore)
+            else:
+                self.before = clipboard.wait_for_text()
             clipboard.set_text(text, -1)
-            if before:
-                GLib.timeout_add(1200, lambda: clipboard.set_text(before, -1) and False)
+            self.restore = GLib.timeout_add(1200, self.put_back)
         # Let the main loop hand out the clipboard before the key arrives.
         GLib.timeout_add(40, self.send, (50, 118) if kind == "paste" else (119,))
         return True
+
+    def put_back(self):
+        if self.before:
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self.before, -1)
+        self.before, self.restore = None, 0
+        return False
 
     @staticmethod
     def send(codes):

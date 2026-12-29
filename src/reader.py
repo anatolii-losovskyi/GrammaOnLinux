@@ -85,6 +85,11 @@ def collect(obj, out, budget, outer=""):
                 collect(child, out, budget, text)
 
 
+def wide(text):
+    """How many characters take two places in UTF-16, such as emoji."""
+    return sum(c > "\uffff" for c in text)
+
+
 def moved(old, new, spans):
     """Where words are after an edit. None for a word that the edit touched."""
     limit = min(len(old), len(new))
@@ -269,6 +274,7 @@ class Reader:
                 if root is None:
                     self.clear()
                     return
+                self.not_editable.clear()  # a field can become editable later
                 self.current = root
                 self.schedule()
             elif kind.startswith("object:text-changed"):
@@ -287,7 +293,8 @@ class Reader:
                 self.schedule()
             elif kind.startswith(("window:activate", "window:create")):
                 self.wake(src)
-            elif kind.startswith("window:deactivate") and src.get_process_id() != OWN_PID:
+            elif kind.startswith("window:deactivate") and self.current is not None and key(src)[0] == key(self.current)[0]:
+                # Only the app in use, because events of two apps can arrive in any order.
                 self.clear()
         except GLib.Error:
             pass
@@ -515,7 +522,7 @@ class Reader:
         """Replace a mistake. A coroutine: yields pauses in ms, returns how it went.
 
         Edits the text directly, or selects the word and lets press(kind, text)
-        paste over it. press returns True, False, or a pause before asking again.
+        paste over it. press returns whether the keys were sent.
         """
         item = next((i for i in self.items if i.index == index), None) if gen == self.gen else None
         if item is None:
@@ -544,6 +551,8 @@ class Reader:
             return "done"
 
         if obj.get_editable_text_iface():
+            if Atspi.Text.get_text(obj, start, end) != old:  # the app counts characters in another way
+                return "failed"
             try:
                 Atspi.EditableText.delete_text(obj, start, end)
                 if new:
@@ -564,7 +573,9 @@ class Reader:
         ready = False
         for _ in range(10):  # apps report a new selection a moment later
             span = Atspi.Text.get_selection(obj, 0)
-            ready = (span.start_offset, span.end_offset) == (start, end)
+            # Chromium reports a selection too low by one for each emoji before it.
+            lag = start - span.start_offset
+            ready = span.end_offset - span.start_offset == end - start and lag in (0, wide(text[:start]))
             if ready:
                 break
             yield 40

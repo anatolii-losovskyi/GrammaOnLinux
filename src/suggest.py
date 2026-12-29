@@ -42,6 +42,7 @@ def one_edit(typo):
 def rank(typo, given=()):
     """Corrections as (word, cost), the best one first."""
     low = typo.lower()
+    capitals = len(typo) > 1 and typo.isupper()
     costs = {}
     for word, cost in one_edit(low).items():
         costs[word[0].upper() + word[1:] if typo[0].isupper() else word] = cost + TIER[word] * 0.25
@@ -50,7 +51,7 @@ def rank(typo, given=()):
             costs[word] = 0.1
         elif word not in costs:
             costs[word] = 1.4 + i * 0.1 + TIER.get(word.lower(), 3) * 0.25
-    return sorted(costs.items(), key=lambda q: q[1])
+    return sorted(((word.upper() if capitals else word, cost) for word, cost in costs.items()), key=lambda q: q[1])
 
 
 def starts_sentence(text, at):

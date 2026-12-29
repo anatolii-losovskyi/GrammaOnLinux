@@ -3,9 +3,11 @@
 //!
 //! {"id": 1, "text": "...", "dialect": "British"}
 //! {"id": 1, "english": true, "issues": [{"rule", "kind", "start", "end", "message", "fixes"}]}
+//! {"id": 1, "failed": true} when Harper cannot check this text
 //!
 //! Offsets count Unicode characters. A fix is ["replace" | "after" | "remove", text].
 use std::io::{self, BufRead, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use harper_core::language_detection::is_doc_likely_english;
 use harper_core::linting::{LintGroup, Suggestion};
@@ -46,28 +48,34 @@ fn main() {
             current = wanted.to_string();
             linter = LintGroup::new_curated(dictionary.clone(), dialect(&current));
         }
-        let document = Document::new_curated(text, &PlainEnglish);
-        let issues: Vec<Value> = linter
-            .organized_lints(&document)
-            .iter()
-            .flat_map(|(rule, lints)| {
-                lints.iter().map(move |lint| {
-                    json!({
-                        "rule": rule,
-                        "kind": lint.lint_kind.to_string_key(),
-                        "start": lint.span.start,
-                        "end": lint.span.end,
-                        "message": lint.message,
-                        "fixes": lint.suggestions.iter().map(fix).collect::<Vec<_>>(),
+        // Harper can panic on unusual text. That must not end the program.
+        let checked = catch_unwind(AssertUnwindSafe(|| {
+            let document = Document::new_curated(text, &PlainEnglish);
+            let issues: Vec<Value> = linter
+                .organized_lints(&document)
+                .iter()
+                .flat_map(|(rule, lints)| {
+                    lints.iter().map(move |lint| {
+                        json!({
+                            "rule": rule,
+                            "kind": lint.lint_kind.to_string_key(),
+                            "start": lint.span.start,
+                            "end": lint.span.end,
+                            "message": lint.message,
+                            "fixes": lint.suggestions.iter().map(fix).collect::<Vec<_>>(),
+                        })
                     })
                 })
-            })
-            .collect();
-        let answer = json!({
-            "id": request["id"],
-            "english": is_doc_likely_english(&document, &dictionary),
-            "issues": issues,
-        });
+                .collect();
+            (is_doc_likely_english(&document, &dictionary), issues)
+        }));
+        let answer = match checked {
+            Ok((english, issues)) => json!({"id": request["id"], "english": english, "issues": issues}),
+            Err(_) => {
+                linter = LintGroup::new_curated(dictionary.clone(), dialect(&current));
+                json!({"id": request["id"], "failed": true})
+            }
+        };
         if writeln!(out, "{answer}").and_then(|_| out.flush()).is_err() {
             break;
         }

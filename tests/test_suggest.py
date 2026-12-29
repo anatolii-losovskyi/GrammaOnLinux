@@ -39,6 +39,9 @@ class Suggestions(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual((self.check(text) or {}).get(word, [None])[0], best)
 
+    def test_capitals(self):
+        self.assertEqual(self.check("WE WILL MEET TOMOROW AT NOON.")["TOMOROW"][0], "TOMORROW")
+
     def test_abbreviations(self):
         self.assertEqual(self.check("He works for nasa in the usa."), {"nasa": ["NASA"], "usa": ["USA"]})
 

@@ -161,8 +161,9 @@ export default class GrammaOnLinuxExtension extends Extension {
   }
 
   _setIssues(data) {
-    this._data = data;
+    // Close first, because that clears the note of the data it finds.
     if (this._open !== null && !data.keepOpen) this._close();
+    this._data = data;
     if (data.open) this._open = 'list';
     this._page = 0;
     return 'ok';

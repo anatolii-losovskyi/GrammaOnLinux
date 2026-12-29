@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.1
+
+Fixes from two independent reviews of the code. On GNOME, log out and log in again after the update.
+
+- Fixed: after the screen was locked, one click on a fix was handled several times.
+- Fixed: in Chrome and Electron apps a mistake after an emoji could not be fixed.
+- Fixed: on GNOME, a fix that an app refused was not copied, and the explanation was not shown.
+- Fixed: "Undo" missed start scripts outside `~/.local/bin`, and "Turn on underlines…" failed with some `PATH` settings.
+- Fixed: the program kept running after it was removed.
+- The first start no longer turns on all GNOME extensions if you had turned them off. "Repair" still does.
+- "Open Grammarly" uses your default browser, where you are signed in.
+- Fixes for words in capitals are in capitals too.
+- Text that the checker cannot handle no longer stops it for good.
+- On X11, two quick fixes no longer lose the text that you had copied.
+
 ## 0.8.0
 
 Rebuilt from scratch as a small native program for Debian and Ubuntu.

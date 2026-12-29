@@ -25,7 +25,8 @@ EXTENSION = {
     "turned-off": "The GNOME extension is turned off.",
     "all-off": "Extensions are turned off in GNOME.",
     "relogin": "Log out and log in again. GNOME loads the extension only at login.",
-    "too-old": "This version of GNOME is not supported by the extension yet.",
+    "too-old": "The extension does not support this version of GNOME. It needs GNOME 45 or newer.",
+    "paused": "GNOME has stopped the extension for now, as it does while the screen is locked.",
     "error": "The GNOME extension has a problem.",
 }
 
@@ -307,7 +308,7 @@ class Window(Gtk.ApplicationWindow):
             return
         names = "\n".join(f"• {a['name']}" for a in apps)
         if self.message("Turn on underlines in these apps?", f"{names}\n\nThey tell where their words are only when they start with an accessibility option. "
-                        "GrammaOnLinux adds it to a copy of their launchers in your home folder. Other accessibility tools can then read text in these apps too. "
+                        "GrammaOnLinux adds it to a copy of their launchers, or to a small start script, in your home folder. Other accessibility tools can then read text in these apps too. "
                         "You can undo this in Settings." + others, "Cancel", "Turn on") != 1:
             return
         try:

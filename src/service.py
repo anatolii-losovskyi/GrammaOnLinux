@@ -25,7 +25,7 @@ import suggest  # noqa: E402
 import system  # noqa: E402
 from checker import Checker  # noqa: E402
 from reader import NO_POSITIONS, Reader, a11y_status, spawn  # noqa: E402
-from settings import DIALECTS, VERSION, Settings, last_log, log  # noqa: E402
+from settings import VERSION, Settings, last_log, log, valid  # noqa: E402
 
 NAME, PATH = "io.github.grammaonlinux.Service", "/io/github/grammaonlinux/Service"
 IFACE = f"""<node><interface name="{NAME}">
@@ -45,6 +45,7 @@ class Service:
         self.checker = Checker(log)
         self.reader = Reader(self.on_text, self.on_place, self.on_clear, lambda app: app in self.settings["blocked"])
         self.view = None
+        self.views = {}           # kind -> view. Made once, because each one listens for clicks
         self.view_kind = ""
         self.extension = ("not-needed", "")
         self.data = None          # what is shown now
@@ -59,6 +60,7 @@ class Service:
         self.paused = {}          # app -> time
         self.a11y_error = ""
         self.mtime = os.path.getmtime(os.path.abspath(__file__))
+        self.gone = 0
         self.started = time.time()
 
     # ---------- start ----------
@@ -97,17 +99,20 @@ class Service:
         """Use the GNOME extension when it runs, otherwise windows of our own."""
         self.extension = system.extension_state()
         kind = "gnome" if self.extension[0] == "running" else "x11"
-        if kind == self.view_kind:
+        # GNOME stops extensions while the screen is locked, and starts them again.
+        if kind == self.view_kind or (self.extension[0] == "paused" and self.view_kind == "gnome"):
             return
         if self.view:
             self.view.hide()
         try:
-            if kind == "gnome":
-                from shell_view import ShellView
-                self.view = ShellView(self.on_action)
-            else:
-                from x11_view import X11View
-                self.view = X11View(self.on_action)
+            if kind not in self.views:
+                if kind == "gnome":
+                    from shell_view import ShellView
+                    self.views[kind] = ShellView(self.on_action)
+                else:
+                    from x11_view import X11View
+                    self.views[kind] = X11View(self.on_action)
+            self.view = self.views[kind]
         except Exception as err:
             if self.view_kind != "failed":  # tried again every few seconds
                 log(f"view {kind}: {err!r}")
@@ -124,8 +129,13 @@ class Service:
                 log("a new version was installed, restarting")
                 self.quit()
                 os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", os.path.abspath(__file__)])
-        except OSError:
-            pass  # the package is being replaced or removed
+            self.gone = 0
+        except OSError:  # the package is being replaced, or was removed
+            self.gone += 1
+            if self.gone > 2:
+                log("the package was removed")
+                self.quit()
+                return False
         return True
 
     def quit(self):
@@ -301,6 +311,7 @@ class Service:
             return
         try:
             gi.require_version("Gtk", "3.0")
+            gi.require_version("Gdk", "3.0")  # otherwise GTK 4 is loaded where it is installed
             from gi.repository import Gdk, Gtk
             if Gtk.init_check([])[0]:
                 Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
@@ -330,8 +341,7 @@ class Service:
         }
 
     def set(self, values):
-        allowed = {"on": bool, "words": list, "blocked": list, "badge": dict}
-        values = {k: v for k, v in values.items() if isinstance(v, allowed.get(k, ())) or (k == "dialect" and v in DIALECTS)}
+        values = {k: v for k, v in values.items() if k in ("on", "dialect", "words", "blocked", "badge") and valid(k, v)}
         self.settings.set(**values)
         if "on" in values:
             if values["on"]:
@@ -348,7 +358,7 @@ class Service:
                 invocation.return_value(None)
             elif method == "Repair":
                 self.turn_on_accessibility()
-                system.enable_extension()
+                system.enable_extension(also_all=True)
                 self.choose_view()
                 invocation.return_value(None)
             elif method == "Check":

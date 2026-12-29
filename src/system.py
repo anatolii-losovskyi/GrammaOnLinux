@@ -14,7 +14,7 @@ EXTENSION_DIRS = [os.path.join(d, "gnome-shell/extensions", UUID) for d in
                   [os.path.expanduser("~/.local/share"), *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"), "/usr/share"]]
 WAYLAND = os.environ.get("XDG_SESSION_TYPE") == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
 GNOME = "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
-BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge", "vivaldi")
+BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "brave-browser-stable", "microsoft-edge", "microsoft-edge-stable", "vivaldi", "vivaldi-stable")
 GRAMMARLY = "https://app.grammarly.com/"
 
 
@@ -32,7 +32,7 @@ def shell_settings():
 
 
 def extension_state():
-    """One of: not-needed, missing, turned-off, all-off, relogin, error, too-old, running."""
+    """One of: not-needed, missing, turned-off, all-off, relogin, paused, error, too-old, running."""
     if not (WAYLAND and GNOME):
         return "not-needed", ""
     if not any(os.path.exists(os.path.join(d, "extension.js")) for d in EXTENSION_DIRS):
@@ -55,6 +55,8 @@ def extension_state():
         return "error", error
     if UUID not in settings.get_strv("enabled-extensions") or UUID in settings.get_strv("disabled-extensions"):
         return "turned-off", ""
+    if state == 2:
+        return "paused", ""
     if state != 1:
         return "error", f"state {state} {error}".strip()
     try:
@@ -65,12 +67,13 @@ def extension_state():
     return "running", ""
 
 
-def enable_extension():
+def enable_extension(also_all=False):
+    """also_all turns on the switch for all extensions too. Only when the user asked for a repair."""
     settings = shell_settings()
     if settings is None:
         return
     # Write only what has to change, because GNOME reacts to every write.
-    if settings.get_boolean("disable-user-extensions"):
+    if also_all and settings.get_boolean("disable-user-extensions"):
         settings.set_boolean("disable-user-extensions", False)
     off, on = settings.get_strv("disabled-extensions"), settings.get_strv("enabled-extensions")
     if UUID in off:
@@ -139,11 +142,12 @@ def hidden_apps(running, visible):
 
 def open_grammarly():
     """In a window of its own if the browser can do that. Sign-in works as on the website."""
-    for name in BROWSERS:
-        path = shutil.which(name)
-        if path:
-            GLib.spawn_async([path, f"--app={GRAMMARLY}"], flags=GLib.SpawnFlags.DEFAULT)
-            return
+    # Only the default browser, because that is where the user is signed in.
+    default = Gio.AppInfo.get_default_for_uri_scheme("https")
+    path = shutil.which(default.get_executable() or "") if default else None
+    if path and os.path.basename(path) in BROWSERS:
+        GLib.spawn_async([path, f"--app={GRAMMARLY}"], flags=GLib.SpawnFlags.DEFAULT)
+        return
     Gio.AppInfo.launch_default_for_uri(GRAMMARLY, None)
 
 

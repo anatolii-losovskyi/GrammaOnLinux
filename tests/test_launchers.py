@@ -66,6 +66,25 @@ class Launchers(unittest.TestCase):
         self.assertFalse(os.path.exists(f"{self.home}/.local/bin/claude-desktop"))
         self.assertTrue(os.path.exists(own))
 
+    def test_script_in_another_folder_of_path(self):
+        self.put("home/.local/share/applications/claude.desktop", "[Desktop Entry]\nName=Claude\nExec=claude-desktop %U\n")
+        os.makedirs(f"{self.home}/.cargo/bin")
+        self.path = f"{self.home}/.cargo/bin/:{self.root}/bin/"
+        apps, _ = self.find()
+        launchers.turn_on(apps)
+        self.assertTrue(os.path.exists(f"{self.home}/.cargo/bin/claude-desktop"))
+        launchers.refresh(home=self.home, path=self.path, **self.options)
+        self.assertEqual(launchers.undo(self.user, self.home, self.path), 1)
+
+    def test_program_in_a_folder_with_a_space(self):
+        real = self.put("My App/claude", "#!/bin/sh\n", 0o755)
+        script = self.put("home/.local/bin/claude", f"#!/bin/sh\n# {launchers.MARK}\nexec '{real}' {FLAG} \"$@\"\n", 0o755)
+        launchers.refresh(home=self.home, **self.options)
+        self.assertTrue(os.path.exists(script))
+        os.remove(real)
+        launchers.refresh(home=self.home, **self.options)
+        self.assertFalse(os.path.exists(script))
+
     def test_never_touches_other_files(self):
         self.put("home/.local/share/applications/claude.desktop", f"[Desktop Entry]\nName=Claude\nExec={self.root}/lib/claude/claude\n")
         mine = self.put("home/.local/bin/mine", "#!/bin/sh\n", 0o755)
