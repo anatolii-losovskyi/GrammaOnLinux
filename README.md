@@ -19,7 +19,7 @@ The suggestions come from Harper, not from Grammarly. They support English only 
 
 ## Install
 
-Download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammaonlinux/releases), then run this in the download folder. If there is no release yet, [build it yourself](#build-it-yourself).
+Download the `.deb` from [Releases](https://github.com/anatolii-losovskyi/grammaonlinux/releases), then run this in the download folder:
 
     sudo apt install ./grammaonlinux_*_amd64.deb
 
